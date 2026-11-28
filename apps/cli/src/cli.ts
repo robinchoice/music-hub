@@ -16,7 +16,7 @@ import { studio } from './commands/studio';
 import { members } from './commands/members';
 import { tracks } from './commands/tracks';
 import { versions } from './commands/versions';
-import { DEFAULT_URL, loadSession, SLUG } from './config';
+import { DEFAULT_URL, loadSession, SLUG, VERSION } from './config';
 import { texts } from './texts';
 
 // Every command of the CLI. A new one goes in here (README, „CLI“).
@@ -26,6 +26,8 @@ const globalOptions = {
   json: { type: 'boolean' },
   url: { type: 'string' },
   help: { type: 'boolean', short: 'h' },
+  // Without a command only: commands with a --version of their own read a version number
+  version: { type: 'boolean' },
 } as const;
 
 // For --json the same lines as data, so agents read the commands too
@@ -35,6 +37,7 @@ function help(): Result {
     ['--json', texts.jsonHelp],
     ['--url <url>', texts.urlHelp(DEFAULT_URL)],
     ['-h, --help', texts.helpHelp],
+    ['--version', texts.versionHelp],
   ];
   const width = Math.max(...[...rows, ...options].map(([usage]) => usage.length)) + 2;
   const table = (list: [string, string][]) => list.map(([usage, text]) => `  ${usage.padEnd(width)}${text}`);
@@ -72,6 +75,10 @@ export async function run(args: string[], io: Io): Promise<number> {
       allowPositionals: command?.positionals === true,
     });
     json = values.json === true;
+    if (!command && values.version === true && !values.help) {
+      io.out(json ? JSON.stringify({ version: VERSION }) : `${SLUG} ${VERSION}`);
+      return EXIT.ok;
+    }
     if (!command && !values.help && args.length > 0) throw new Failure(texts.usage(SLUG), EXIT.usage);
 
     // The address of the last login, unless --url names another

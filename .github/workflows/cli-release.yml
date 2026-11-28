@@ -1,0 +1,61 @@
+name: CLI release
+
+# A tag cli-v<version> on a commit of main publishes the CLI as a GitHub
+# release: one file per platform with the live URL baked in, plus SHA256SUMS
+# (README, „CLI“).
+on:
+  push:
+    tags: ['cli-v*']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cli-release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      # Only what went through review and the checks on main gets released
+      - name: Tag is on main
+        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
+      - uses: oven-sh/setup-bun@v2
+      - run: bun install --frozen-lockfile
+      - name: Build
+        working-directory: apps/cli
+        env:
+          CLI_VERSION: ${{ github.ref_name }}
+        run: |
+          export CLI_VERSION="${CLI_VERSION#cli-v}"
+          mkdir -p dist
+          for target in darwin-arm64 linux-x64 linux-arm64 windows-x64; do
+            bun build.ts --target="bun-$target"
+            ext=""
+            [ "$target" = windows-x64 ] && ext=".exe"
+            mv "build/musichub$ext" "dist/musichub-$target$ext"
+          done
+          cd dist && sha256sum musichub-* > SHA256SUMS && cat SHA256SUMS
+      - name: Smoke test
+        working-directory: apps/cli/dist
+        run: |
+          export XDG_CONFIG_HOME="$(mktemp -d)"
+          test "$(./musichub-linux-x64 --version)" = "musichub ${GITHUB_REF_NAME#cli-v}"
+          ./musichub-linux-x64 --help > /dev/null
+          code=0
+          ./musichub-linux-x64 whoami --json || code=$?
+          test "$code" = 3
+      - name: Publish
+        working-directory: apps/cli/dist
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "$GITHUB_REF_NAME" musichub-* SHA256SUMS \
+            --title "Music Hub CLI ${GITHUB_REF_NAME#cli-v}" \
+            --notes "Music Hub on the command line, for you and your agent. Guide: https://github.com/${GITHUB_REPOSITORY}/blob/main/docs/cli-agents.md (Deutsch: https://github.com/${GITHUB_REPOSITORY}/blob/main/docs/cli-agents.de.md). Check the download against SHA256SUMS."

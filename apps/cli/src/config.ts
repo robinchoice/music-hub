@@ -11,6 +11,9 @@ export const LIVE_URL = 'https://hub.pleasance.org';
 // build.ts bakes in the address, from source it's the live app
 export const DEFAULT_URL = process.env.CLI_URL || LIVE_URL;
 
+// A release bakes in the version of its tag (cli-v<version>), anything else is a dev build
+export const VERSION = process.env.CLI_VERSION || 'dev';
+
 // XDG_CONFIG_HOME wherever it is set, else the usual place of the platform
 export function sessionFile(env: Env) {
   const home = homedir();

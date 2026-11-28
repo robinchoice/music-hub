@@ -26,7 +26,7 @@ import { uploadRoutes } from '../../api/src/routes/uploads';
 import type { AppEnv } from '../../api/src/types';
 import { drainBackground } from '../../api/src/lib/background';
 import { run } from './cli';
-import { SLUG, sessionFile } from './config';
+import { SLUG, sessionFile, VERSION } from './config';
 import { texts } from './texts';
 
 // The bucket in memory: presigned URLs point at /bucket/<key> of the test server. It notes every
@@ -342,6 +342,9 @@ test('help, wrong usage and an unreachable app', async () => {
     commands: expect.arrayContaining([{ usage: 'whoami', text: texts.whoamiHelp }]),
     exitCodes: { loggedOut: 3 },
   });
+
+  expect(await cli(['--version'])).toMatchObject({ code: 0, out: `${SLUG} ${VERSION}` });
+  expect((await cli(['--version', '--json'])).json()).toEqual({ version: VERSION });
 
   expect(await cli(['frobnicate'])).toMatchObject({ code: 2, err: texts.unknownCommand('frobnicate', SLUG) });
   expect((await cli(['frobnicate', '--json'])).json()).toEqual({ error: texts.unknownCommand('frobnicate', SLUG) });

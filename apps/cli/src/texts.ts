@@ -8,6 +8,7 @@ export const texts = {
   jsonHelp: 'Output as JSON, for agents and scripts',
   urlHelp: (url: string) => `Address of the app, default ${url}. Login remembers it.`,
   helpHelp: 'This help',
+  versionHelp: 'Version of this CLI',
   exitCodes: 'Exit codes: 0 done, 1 error, 2 wrong usage, 3 not logged in',
   loginHelp: 'Log in by confirming a code in the browser, like the plugin',
   linkHelp: 'Log in with a login link, "-" reads it from stdin',
