@@ -19,7 +19,7 @@ Bei Layoutänderungen zusätzlich die Geräteprüfkriterien aus der README von s
 
 - Jeder Push auf `main` geht sofort live: Die CI prüft, baut die Images und deployt über die Coolify-API erst die API, dann den Worker, dann das Web. Auf VPS 1 wird nicht gebaut.
 - Prüfen: `gh run watch`. Der Deploy-Job ist erst grün, wenn `https://hub.pleasance.org/api/v1/health` den Commit als `revision` meldet.
-- Nach erfolgreichem Deploy fotografiert `screenshots` ausschließlich `/` (Demo mit Beispieldaten) und `/login` ohne Anmeldung in Desktop und Handy, je auf Deutsch und Englisch. Bilder landen als WebP in `docs/screenshots`, der Bot committet mit `[skip ci]` ohne erneuten Deploy. Danach meldet der Job `prototype-deployed` an `robinchoice/pleasance` über `PLEASANCE_DISPATCH_TOKEN`. Vor dem nächsten Push den Bot-Commit holen.
+- Nach erfolgreichem Deploy fotografiert `screenshots` ausschließlich `/` (Demo mit Beispieldaten) und `/login` ohne Anmeldung in Desktop und Handy, je auf Deutsch und Englisch. Bilder landen als WebP in `docs/screenshots`, der Bot committet mit `[skip ci]` ohne erneuten Deploy. Vor dem nächsten Push den Bot-Commit holen.
 - CLI-Release: Ein Tag `cli-v<version>` auf einem Commit von `main` baut in `cli-release.yml` die Binaries für macOS (arm64), Linux (x64, arm64) und Windows (x64) samt `SHA256SUMS` und legt ein GitHub-Release an (README, „CLI“). Taggen erst nach grünem Deploy des Commits und nur bei Änderungen an der CLI; die Anleitung für Agenten steht in `docs/cli-agents.md` und `docs/cli-agents.de.md`, Befehle darin im selben Zug nachziehen.
 - Destruktive Aktionen (Daten oder Volumes löschen, manuelle Änderungen an der Prod-DB) nur nach ausdrücklicher Freigabe.
 
