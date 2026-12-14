@@ -49,10 +49,25 @@ export const withoutMixName = (name: string) => mixFree(baseName(name));
 // Tracks a new song would duplicate: the same name once mix and version endings, case and underscores are set
 // aside. "Kreise v3" and "kreise_Mix 2" find "Kreise"; "Kreise Instrumental" stays a song of its own.
 // Both sides are track names, so a dot stays part of the name ("Mr. Blue").
+const similarityKey = (name: string) => mixFree(name.replace(/_+/g, ' ')).replace(/\s+/g, ' ');
 export function similarTracks<T extends { name: string }>(name: string, tracks: T[]): T[] {
-  const key = (n: string) => mixFree(n.replace(/_+/g, ' ')).replace(/\s+/g, ' ');
-  const wanted = key(name);
-  return wanted ? tracks.filter((track) => key(track.name) === wanted) : [];
+  const wanted = similarityKey(name);
+  return wanted ? tracks.filter((track) => similarityKey(track.name) === wanted) : [];
+}
+
+// similarTracks for many names against the same tracks: every track name is normalised once
+export function similarTracksOf<T extends { name: string }>(tracks: T[]): (name: string) => T[] {
+  const byKey = new Map<string, T[]>();
+  for (const track of tracks) {
+    const key = similarityKey(track.name);
+    const list = byKey.get(key);
+    if (list) list.push(track);
+    else byKey.set(key, [track]);
+  }
+  return (name) => {
+    const wanted = similarityKey(name);
+    return wanted ? [...(byKey.get(wanted) ?? [])] : [];
+  };
 }
 
 // "Kreise_Kick", "Kreise_Bass" → "Kreise"; separators at the end go

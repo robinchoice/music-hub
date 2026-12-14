@@ -169,6 +169,11 @@ export function planImport(entries: SourceEntry[], rootName: string): ImportPlan
 
   const bySong = new Map<string, number[]>();
   const looseByFolder = new Map<string, number[]>();
+  const append = (map: Map<string, number[]>, key: string, i: number) => {
+    const list = map.get(key);
+    if (list) list.push(i);
+    else map.set(key, [i]);
+  };
   for (const i of live) {
     const song = songOf(entries[i].path);
     if (song !== null) {
@@ -177,10 +182,9 @@ export function planImport(entries: SourceEntry[], rootName: string): ImportPlan
         plan.ignored.push(i);
         continue;
       }
-      bySong.set(song, [...(bySong.get(song) ?? []), i]);
+      append(bySong, song, i);
     } else {
-      const folder = folderOf(entries[i].path);
-      looseByFolder.set(folder, [...(looseByFolder.get(folder) ?? []), i]);
+      append(looseByFolder, folderOf(entries[i].path), i);
     }
   }
 
@@ -241,18 +245,20 @@ export function planImport(entries: SourceEntry[], rootName: string): ImportPlan
         const project = projectFor(above.slice(0, -1).join('/'));
         const track = trackFor(above.at(-1)!, project);
         for (const i of stems) add(i, 'stem', track, project);
-        for (const i of members) if (!stems.includes(i)) add(i, 'skip', null, null);
+        const isStem = new Set(stems);
+        for (const i of members) if (!isStem.has(i)) add(i, 'skip', null, null);
         continue;
       }
     }
     const songs = members.filter((i) => isVersionable(entries[i].path) && songSized(entries[i].path, entries[i].size));
+    const isSong = new Set(songs);
     const stemClusters = sizeClusters(entries, songs.filter((i) => !mixNamed(i)));
     const inCluster = new Set(stemClusters.flat());
     const groups = new Map<string, number[]>();
     for (const i of songs) {
       if (inCluster.has(i)) continue;
       const key = withoutMixName(fileName(entries[i].path)) || baseName(fileName(entries[i].path)).toLowerCase();
-      groups.set(key, [...(groups.get(key) ?? []), i]);
+      append(groups, key, i);
     }
     // Stems and mixes of one song share a name: "Kreise_Kick" and "Kreise_Bass" are stems of "Kreise", like "Kreise Mix 2"
     const songsHere = new Map<string, { name: string; stems: number[]; versions: number[] }>();
@@ -278,7 +284,7 @@ export function planImport(entries: SourceEntry[], rootName: string): ImportPlan
       for (const i of song.stems) add(i, 'stem', track, project);
     }
     for (const i of members) {
-      if (inCluster.has(i) || songs.includes(i)) continue;
+      if (inCluster.has(i) || isSong.has(i)) continue;
       add(i, 'skip', null, null);
     }
   }

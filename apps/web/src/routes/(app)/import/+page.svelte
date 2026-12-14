@@ -62,10 +62,35 @@
     return true;
   }
   const folderOf = (entry: number) => scan?.entries[entry].path.split('/').slice(0, -1).join('/') ?? '';
-  const itemsOf = (track: number) => plan!.items.filter((item) => item.track === track);
-  const projectItems = (project: number) => plan!.items.filter((item) => item.project === project && item.track === null);
+  // The items per song, the files per project and the number of every version, in one pass over the plan
+  const grouped = $derived.by(() => {
+    const byTrack = new Map<number, PlannedItem[]>();
+    const byProject = new Map<number, PlannedItem[]>();
+    const projects = new Set<number>();
+    const numberOf = new Map<PlannedItem, number>();
+    const versions = new Map<number, number>();
+    const add = (map: Map<number, PlannedItem[]>, key: number, item: PlannedItem) => {
+      const list = map.get(key);
+      if (list) list.push(item);
+      else map.set(key, [item]);
+    };
+    for (const item of plan?.items ?? []) {
+      if (item.project !== null) projects.add(item.project);
+      if (item.track !== null) {
+        add(byTrack, item.track, item);
+        if (item.kind === 'version') {
+          const n = (versions.get(item.track) ?? 0) + 1;
+          versions.set(item.track, n);
+          numberOf.set(item, n);
+        }
+      } else if (item.project !== null) add(byProject, item.project, item);
+    }
+    return { byTrack, byProject, projects, numberOf };
+  });
+  const itemsOf = (track: number) => grouped.byTrack.get(track) ?? [];
+  const projectItems = (project: number) => grouped.byProject.get(project) ?? [];
   const unassigned = $derived(plan ? plan.items.filter((item) => item.project === null) : []);
-  const versionNumber = (item: PlannedItem) => itemsOf(item.track!).filter((other) => other.kind === 'version').indexOf(item) + 1;
+  const versionNumber = (item: PlannedItem) => grouped.numberOf.get(item) ?? 0;
 
   onMount(async () => {
     connection = await api.get<Connection>('/dropbox');
@@ -346,7 +371,7 @@
     {/snippet}
 
     {#each plan.projects as project, p}
-      {#if plan.items.some((item) => item.project === p)}
+      {#if grouped.projects.has(p)}
         <section class="card project">
           <label class="name-field project-name">
             <span class="label">{t().importer.project}</span>

@@ -1,6 +1,6 @@
 import { expect, test } from 'bun:test';
 import fc from 'fast-check';
-import { commonName, planDrop, SHORTEST_SONG, similarTracks, STEM_LENGTH_TOLERANCE, withoutMixName, type DroppedFile } from '@music-hub/shared';
+import { commonName, planDrop, SHORTEST_SONG, similarTracks, similarTracksOf, STEM_LENGTH_TOLERANCE, withoutMixName, type DroppedFile } from '@music-hub/shared';
 
 const wav = (name: string, duration: number | null): DroppedFile => ({ name, duration, audio: true, versionable: true });
 const other = (name: string): DroppedFile => ({ name, duration: null, audio: false, versionable: false });
@@ -95,6 +95,19 @@ test('a track is found again under any mix or version ending', () => {
       const track = { name };
       fc.pre(withoutMixName(name) === name.toLowerCase().replace(/\s+/g, ' ').trim());
       return similarTracks(name + end, [track]).length === 1;
+    }),
+  );
+});
+
+test('similarTracksOf finds the same tracks as similarTracks, in the same order', () => {
+  const name = fc.tuple(
+    fc.constantFrom('Kreise', 'kreise', 'Letzte_Bahn', 'Letzte  Bahn', 'Mr. Blue', 'Mix 2', '', ' '),
+    fc.constantFrom('', ' v2', ' Mix', '_Master', ' Instrumental', '.'),
+  ).map(([song, end]) => song + end);
+  fc.assert(
+    fc.property(fc.array(name.map((n) => ({ name: n })), { maxLength: 30 }), fc.array(name, { maxLength: 10 }), (tracks, names) => {
+      const similarTo = similarTracksOf(tracks);
+      for (const n of names) expect(similarTo(n)).toEqual(similarTracks(n, tracks));
     }),
   );
 });

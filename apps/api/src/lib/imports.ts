@@ -5,7 +5,7 @@ import { mkdtemp, rm } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { Writable } from 'node:stream';
-import { AUDIO_MIME_BY_EXTENSION, IMPORT_KINDS, isAudioFile, isVersionable, MAX_FILE_SIZE, rightsOfRoles, similarTracks, type ImportPlan, type SourceEntry } from '@music-hub/shared';
+import { AUDIO_MIME_BY_EXTENSION, IMPORT_KINDS, isAudioFile, isVersionable, MAX_FILE_SIZE, rightsOfRoles, similarTracksOf, type ImportPlan, type SourceEntry } from '@music-hub/shared';
 import { importItems, imports, projectFiles, projectMembers, projects, stems, tracks, type Database } from '@music-hub/db';
 import { download, DropboxError, listFolder, session, type Session } from './dropbox.js';
 import { fits, lockStorage, storageOf, takeUploadVolume } from './storage.js';
@@ -76,12 +76,13 @@ export async function markSimilar(db: Database, userId: string, plan: ImportPlan
     .where(isNull(tracks.deletedAt))
     .orderBy(asc(tracks.createdAt));
   if (!existing.length) return plan;
+  const similarTo = similarTracksOf(existing);
   return {
     ...plan,
     tracks: plan.tracks.map((track) => {
       const projectName = plan.projects[track.project]?.name.toLowerCase();
       // In a project of the same name first, then the rest
-      const similar = similarTracks(track.name, existing)
+      const similar = similarTo(track.name)
         .sort((a, b) => Number(b.projectName.toLowerCase() === projectName) - Number(a.projectName.toLowerCase() === projectName))
         .slice(0, 5);
       return similar.length ? { ...track, similar } : track;
@@ -165,6 +166,8 @@ async function start(db: Database, userId: string, importId: string, entries: Sc
   await db.transaction(async (tx) => {
     const projectIds = new Map(projectTarget);
     const trackIds = new Map([...trackTarget].map(([index, target]) => [index, target.trackId]));
+    // Mix the stems only for songs that bring no version of their own
+    const withVersion = new Set(fresh.filter((item) => item.kind === 'version').map((item) => item.track));
     for (const item of fresh) {
       const project = item.project!;
       if (!projectIds.has(project)) {
@@ -173,10 +176,8 @@ async function start(db: Database, userId: string, importId: string, entries: Sc
         projectIds.set(project, created.id);
       }
       if (item.track !== null && !trackIds.has(item.track)) {
-        // Mix the stems only for songs that bring no version of their own
-        const ownVersion = fresh.some((other) => other.track === item.track && other.kind === 'version');
         const [created] = await tx.insert(tracks)
-          .values({ name: plan.tracks[item.track].name, projectId: projectIds.get(project)!, createdById: userId, stemMix: !ownVersion })
+          .values({ name: plan.tracks[item.track].name, projectId: projectIds.get(project)!, createdById: userId, stemMix: !withVersion.has(item.track) })
           .returning({ id: tracks.id });
         trackIds.set(item.track, created.id);
       }

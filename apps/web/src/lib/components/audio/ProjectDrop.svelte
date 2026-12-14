@@ -1,7 +1,7 @@
 <script lang="ts">
   import { onDestroy } from 'svelte';
   import { goto } from '$app/navigation';
-  import { planDrop, similarTracks, withoutMixName } from '@music-hub/shared';
+  import { planDrop, similarTracksOf, withoutMixName } from '@music-hub/shared';
   import { chooseFiles, droppedFiles, songFolder } from '$lib/audio/folders.js';
   import { api } from '$lib/api/client.js';
   import {
@@ -152,7 +152,10 @@
       }),
       ...plan.files.map((i) => newRow('file', files[i].name, [files[i]], null, { choice: 'files' })),
     ];
-    if (!trackId) for (const row of rows) if (row.kind !== 'file' && !row.matchId) row.similar = similarTracks(row.name, known);
+    if (!trackId) {
+      const similarTo = similarTracksOf(known);
+      for (const row of rows) if (row.kind !== 'file' && !row.matchId) row.similar = similarTo(row.name);
+    }
     transferring = true;
     preparing = false;
     lastTrackId = null;
