@@ -19,22 +19,28 @@ export const isAudioUploadKey = (fileKey: string) => /^projects\/[0-9a-f-]{36}\/
 
 // The one list of every column that points to a file in the bucket. Registering checks it so an upload counts once,
 // deleting checks it so a file a row still needs stays. A new column holding keys belongs here, or its files get deleted.
+// Every column has an index, so a key costs one lookup per column instead of a scan of the tables.
+const KEY_COLUMNS = [
+  sql`versions WHERE original_file_key`,
+  sql`versions WHERE stream_file_key`,
+  sql`versions WHERE waveform_data_key`,
+  sql`stems WHERE file_key`,
+  sql`stem_revisions WHERE file_key`,
+  sql`project_files WHERE file_key`,
+  sql`projects WHERE cover_image_url`,
+  sql`tracks WHERE cover_image_url`,
+  sql`users WHERE studio_logo_key`,
+];
+
 // One statement, so a file moving between tables in a transaction is never missed.
 export async function keysInUse(db: Pick<Database, 'execute'>, keys: string[]) {
   const used = new Set<string>();
   for (let i = 0; i < keys.length; i += 1000) {
     const list = sql.join(keys.slice(i, i + 1000).map((k) => sql`${k}`), sql`, `);
+    const lookups = KEY_COLUMNS.map((column) => sql`SELECT k.key FROM k WHERE EXISTS (SELECT 1 FROM ${column} = k.key)`);
     const rows = await db.execute<{ key: string }>(sql`
-      SELECT k.key FROM unnest(ARRAY[${list}]::text[]) AS k(key)
-      WHERE k.key IN (SELECT original_file_key FROM versions)
-         OR k.key IN (SELECT stream_file_key FROM versions WHERE stream_file_key IS NOT NULL)
-         OR k.key IN (SELECT waveform_data_key FROM versions WHERE waveform_data_key IS NOT NULL)
-         OR k.key IN (SELECT file_key FROM stems)
-         OR k.key IN (SELECT file_key FROM stem_revisions)
-         OR k.key IN (SELECT file_key FROM project_files)
-         OR k.key IN (SELECT cover_image_url FROM projects WHERE cover_image_url IS NOT NULL)
-         OR k.key IN (SELECT cover_image_url FROM tracks WHERE cover_image_url IS NOT NULL)
-         OR k.key IN (SELECT studio_logo_key FROM users WHERE studio_logo_key IS NOT NULL)
+      WITH k AS (SELECT unnest(ARRAY[${list}]::text[]) AS key)
+      ${sql.join(lookups, sql` UNION `)}
     `);
     for (const row of rows) used.add(row.key);
   }

@@ -1,13 +1,14 @@
 import { afterAll, beforeAll, expect, mock, test } from 'bun:test';
 import { Hono } from 'hono';
 import { eq, inArray, like } from 'drizzle-orm';
-import { createDb, migrateDb, projectFiles, projectMembers, projects, sessions, stemMixJobs, stems, tracks, users } from '@music-hub/db';
+import { createDb, migrateDb, projectFiles, projectMembers, projects, sessions, stemMixJobs, stemRevisions, stems, tracks, users, versions } from '@music-hub/db';
 import { generateToken, hashToken } from './middleware/auth.js';
 import { fileRoutes } from './routes/files.js';
 import { stemRoutes } from './routes/stems.js';
 import { trashRoutes } from './routes/trash.js';
 import { versionRoutes } from './routes/versions.js';
 import { storageOf, storageSummary } from './lib/storage.js';
+import { keysInUse } from './lib/files.js';
 import type { AppEnv } from './types.js';
 
 // Files of a project and stems from the project's upload URL. Runs against DATABASE_URL with rows of its own, which go again at the end.
@@ -194,4 +195,27 @@ test('one audio file is the reference track of the project, set by anyone who ma
 
   expect((await mark(second, false)).status).toBe(200);
   expect(await referenceOfTrack()).toBeNull();
+});
+
+test('keysInUse finds a key in every column that holds one, also beyond a batch of 1000', async () => {
+  const key = (name: string) => `projects/${projectId}/keys-${run}/${name}`;
+  const [project] = await db.insert(projects).values({ name: 'Keys', createdById: owner.id, coverImageUrl: key('project-cover') }).returning();
+  const [track] = await db.insert(tracks).values({ projectId: project.id, name: 'Keys', createdById: owner.id, coverImageUrl: key('track-cover') }).returning();
+  await db.insert(versions).values({
+    trackId: track.id, versionNumber: 1, originalFileName: 'a.wav', mimeType: 'audio/wav', fileSize: 1, createdById: owner.id,
+    originalFileKey: key('original'), streamFileKey: key('stream'), waveformDataKey: key('waveform'),
+  });
+  const [stem] = await db.insert(stems).values({ trackId: track.id, name: 'Kick', originalFileName: 'k.wav', mimeType: 'audio/wav', fileSize: 1, fileKey: key('stem'), createdById: owner.id }).returning();
+  await db.insert(stemRevisions).values({ stemId: stem.id, originalFileName: 'k.wav', mimeType: 'audio/wav', fileSize: 1, fileKey: key('revision'), createdById: owner.id, createdAt: new Date() });
+  await db.insert(projectFiles).values({ projectId: project.id, originalFileName: 'n.pdf', mimeType: 'application/pdf', fileSize: 1, fileKey: key('file'), createdById: owner.id });
+  const logo = `covers/${crypto.randomUUID()}.png`;
+  await db.update(users).set({ studioLogoKey: logo }).where(eq(users.id, owner.id));
+
+  const used = [...['project-cover', 'track-cover', 'original', 'stream', 'waveform', 'stem', 'revision', 'file'].map(key), logo];
+  const unused = Array.from({ length: 1500 }, (_, i) => key(`unused-${i}`));
+  // Used keys in both batches, duplicates included
+  const found = await keysInUse(db, [...used.slice(0, 4), ...unused, ...used, used[0]]);
+  expect([...found].sort()).toEqual([...used].sort());
+  expect(await keysInUse(db, [])).toEqual(new Set());
+  await db.update(users).set({ studioLogoKey: null }).where(eq(users.id, owner.id));
 });

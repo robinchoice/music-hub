@@ -65,7 +65,7 @@ export const tracks = pgTable('tracks', {
   discardedAt: timestamp('discarded_at'),
   // Set when the track was merged into another one and went into the trash empty; its old id leads there
   mergedIntoId: uuid('merged_into_id').references((): AnyPgColumn => tracks.id, { onDelete: 'set null' }),
-}, (t) => [index().on(t.projectId)]);
+}, (t) => [index().on(t.projectId), index().on(t.coverImageUrl)]);
 
 export const versions = pgTable('versions', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -123,7 +123,14 @@ export const versions = pgTable('versions', {
   deletedAt: timestamp('deleted_at'),
   deletedById: uuid('deleted_by_id').references(() => users.id),
   discardedAt: timestamp('discarded_at'),
-}, (t) => [index().on(t.trackId)]);
+}, (t) => [
+  index().on(t.trackId),
+  // keysInUse looks up every key column, the storage count every uploader
+  index().on(t.originalFileKey),
+  index().on(t.streamFileKey),
+  index().on(t.waveformDataKey),
+  index().on(t.createdById),
+]);
 
 export const stems = pgTable('stems', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -151,7 +158,7 @@ export const stems = pgTable('stems', {
   deletedAt: timestamp('deleted_at'),
   deletedById: uuid('deleted_by_id').references(() => users.id),
   discardedAt: timestamp('discarded_at'),
-}, (t) => [index().on(t.trackId)]);
+}, (t) => [index().on(t.trackId), index().on(t.fileKey), index().on(t.createdById)]);
 
 // Earlier files of a stem. The stem row always holds the current one.
 export const stemRevisions = pgTable('stem_revisions', {
@@ -175,4 +182,4 @@ export const stemRevisions = pgTable('stem_revisions', {
   deletedAt: timestamp('deleted_at'),
   deletedById: uuid('deleted_by_id').references(() => users.id),
   discardedAt: timestamp('discarded_at'),
-}, (t) => [index().on(t.stemId)]);
+}, (t) => [index().on(t.stemId), index().on(t.fileKey), index().on(t.createdById)]);

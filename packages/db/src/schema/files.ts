@@ -33,6 +33,7 @@ export const projectFiles = pgTable('project_files', {
   measuredAt: timestamp('measured_at'),
 }, (t) => [
   index().on(t.projectId),
+  index().on(t.createdById),
   uniqueIndex('project_files_one_reference').on(t.projectId).where(sql`${t.reference}`),
   check('project_file_size_nonnegative', sql`${t.fileSize} >= 0`),
 ]);

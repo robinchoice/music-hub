@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { pgTable, uuid, varchar, text, timestamp, bigint, boolean, check } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, text, timestamp, bigint, boolean, check, index } from 'drizzle-orm/pg-core';
 
 export const users = pgTable('users', {
   id: uuid('id').defaultRandom().primaryKey(),
@@ -48,4 +48,5 @@ export const users = pgTable('users', {
   check('users_studio_name_not_blank', sql`${t.studioName} is null or btrim(${t.studioName}) <> ''`),
   check('users_studio_line_not_blank', sql`${t.studioLine} is null or btrim(${t.studioLine}) <> ''`),
   check('users_studio_logo_key', sql`${t.studioLogoKey} is null or ${t.studioLogoKey} ~ '^covers/[0-9a-f-]{36}\\.(jpg|png|webp)$'`),
+  index().on(t.studioLogoKey),
 ]);

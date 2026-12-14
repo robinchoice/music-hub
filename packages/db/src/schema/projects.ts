@@ -35,7 +35,7 @@ export const projects = pgTable('projects', {
   isArchived: boolean('is_archived').default(false).notNull(),
   createdAt: timestamp('created_at').defaultNow().notNull(),
   updatedAt: timestamp('updated_at').defaultNow().notNull(),
-});
+}, (t) => [index().on(t.coverImageUrl)]);
 
 export const projectMembers = pgTable(
   'project_members',

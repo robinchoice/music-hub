@@ -30,6 +30,7 @@ export type Storage = { used: number; limit: number };
 // kept: counts towards the storage, also while in the trash. live: not deleted at all.
 // guest: uploaded through an upload link in the payer's name.
 // Every count of storage builds on this, so the rule lives in one place.
+// Counts for one user filter by created_by_id, which has an index in every table here.
 const uploadedFiles = sql`
   SELECT v.created_by_id AS uid, v.track_id, 'version' AS kind, v.file_size AS size, false AS guest,
          ${keptSql('v')} AND ${keptSql('t')} AS kept, v.deleted_at IS NULL AND t.deleted_at IS NULL AS live
