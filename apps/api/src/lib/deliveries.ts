@@ -34,7 +34,7 @@ import { isAdminEmail } from './admin.js';
 import { runInBackground } from './background.js';
 import { submitReview } from './reviews.js';
 import { publicStudioOf } from './studio-brand.js';
-import { newestVersionId } from './shown-version.js';
+import { newestVersionId, newestVersionIds } from './shown-version.js';
 import { liveVersion } from './trash.js';
 import { epcPayload } from './payments/girocode.js';
 import { connectNwc } from './payments/nwc.js';
@@ -51,7 +51,7 @@ export type Payment = typeof payments.$inferSelect;
 export type PaymentAccountRow = typeof paymentAccounts.$inferSelect;
 export type DeliveryRound = typeof deliveryRounds.$inferSelect;
 type ProjectLink = typeof projectShareLinks.$inferSelect;
-type Reader = Pick<Database, 'select'>;
+type Reader = Pick<Database, 'select' | 'selectDistinctOn'>;
 type Tx = Parameters<Parameters<Database['transaction']>[0]>[0];
 
 // What a refused action answers: the route sends failureBody(result) with result.status
@@ -206,8 +206,8 @@ export async function deliveryState(db: Reader, delivery: Delivery, follows: str
     .where(and(eq(payments.deliveryId, delivery.id), eq(payments.status, 'paid')));
   const trackIds = rows.map((r) => r.dt.trackId);
 
-  const shownOf = new Map<string, string | null>();
-  for (const id of trackIds) shownOf.set(id, await newestVersionId(db, id, follows));
+  const newest = await newestVersionIds(db, trackIds, follows);
+  const shownOf = new Map(trackIds.map((id) => [id, newest.get(id) ?? null]));
   const versionIds = [
     ...new Set([...shownOf.values(), ...rows.map((r) => r.dt.approvedVersionId)].filter((id): id is string => id !== null)),
   ];

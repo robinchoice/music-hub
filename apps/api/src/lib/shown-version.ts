@@ -20,6 +20,23 @@ export async function newestVersionId(db: Pick<Database, 'select'>, trackId: str
   return newest?.id ?? null;
 }
 
+// newestVersionId for many tracks in one query; tracks without such a version are missing from the map
+export async function newestVersionIds(db: Pick<Database, 'selectDistinctOn'>, trackIds: string[], follows: string) {
+  if (!trackIds.length) return new Map<string, string>();
+  const rows = await db
+    .selectDistinctOn([versions.trackId], { trackId: versions.trackId, id: versions.id })
+    .from(versions)
+    .where(
+      and(
+        inArray(versions.trackId, trackIds),
+        isNull(versions.deletedAt),
+        follows === 'approved' ? eq(versions.status, 'approved') : inArray(versions.status, PLAYABLE),
+      ),
+    )
+    .orderBy(versions.trackId, desc(versions.versionNumber));
+  return new Map(rows.map((r) => [r.trackId, r.id]));
+}
+
 // The version a link shows: its own, or the newest playable (or approved) one of its track.
 // null when there is none, e.g. no version approved yet. A link that follows the track
 // does not pause with the version it was made on, only with the track.

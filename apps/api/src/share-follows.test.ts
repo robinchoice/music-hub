@@ -3,6 +3,7 @@ import { Hono } from 'hono';
 import { eq, inArray } from 'drizzle-orm';
 import { comments, createDb, migrateDb, projectMembers, projects, sessions, tracks, users, versions } from '@music-hub/db';
 import { generateToken, hashToken } from './middleware/auth.js';
+import { newestVersionId, newestVersionIds } from './lib/shown-version.js';
 import type { AppEnv } from './types.js';
 
 const s3 = await import('./storage/s3.js');
@@ -154,4 +155,23 @@ test('without the version they heard, guests of a following link are asked to re
   const body = { body: 'Schön', guestName: 'Tom' };
   expect((await call(`/share/public/${fixed.token}/comments`, { method: 'POST', body })).status).toBe(201);
   expect((await call(`/share/public/${latest.token}/comments`, { method: 'POST', body })).status).toBe(409);
+});
+
+test('the newest versions of many tracks are the newest version of each', async () => {
+  const [mixed, approved, none, empty] = [await newTrack(), await newTrack(), await newTrack(), await newTrack()];
+  await version(mixed, 1, 'approved');
+  await version(mixed, 2);
+  const gone = await version(mixed, 3);
+  await db.update(versions).set({ deletedAt: new Date() }).where(eq(versions.id, gone));
+  await version(mixed, 4, 'processing');
+  await version(approved, 1);
+  await version(approved, 2, 'approved');
+  await version(none, 1, 'processing');
+  const ids = [mixed, approved, none, empty];
+  for (const follows of ['latest', 'approved']) {
+    const batch = await newestVersionIds(db, ids, follows);
+    for (const id of ids) expect(batch.get(id) ?? null).toBe(await newestVersionId(db, id, follows));
+  }
+  expect((await newestVersionIds(db, ids, 'latest')).size).toBe(2);
+  expect(await newestVersionIds(db, [], 'latest')).toEqual(new Map());
 });

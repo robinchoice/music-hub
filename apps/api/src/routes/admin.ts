@@ -144,12 +144,18 @@ async function loadPeople(db: Database, from: Date) {
   ]);
   const linkExpiry = new Map(openLinks.map((l) => [l.email, l.expiresAt]));
   const now = Date.now();
+  const membershipsOf = new Map<string, typeof memberships>();
+  for (const m of memberships) {
+    const list = membershipsOf.get(m.userId);
+    if (list) list.push(m);
+    else membershipsOf.set(m.userId, [m]);
+  }
 
   const people = userRows.map((u) => {
     const lastAction = last.get(u.id) ?? null;
     const lastSeenAt = u.lastSeenAt?.toISOString() ?? null;
     const lastActiveAt = [lastSeenAt, lastAction?.at ?? null].reduce<string | null>((a, b) => (b && (!a || b > a) ? b : a), null);
-    const own = memberships.filter((m) => m.userId === u.id);
+    const own = membershipsOf.get(u.id) ?? [];
     // The first project someone else invited them to; the very first account has none
     const invite = own.find((m) => m.createdById !== u.id);
     const pending = !lastActiveAt && !u.hasPassword;
@@ -448,13 +454,19 @@ async function loadEvents(db: Database, { from, to, userId }: { from: Date; to: 
   // A magic link login also creates a session; the link tells how someone came in
   const idByEmail = new Map(userRows.map((u) => [u.email.toLowerCase(), u.id]));
   const matched = new Set<number>();
+  const sessionsOf = new Map<string, number[]>();
+  sessionRows.forEach((s, i) => {
+    const list = sessionsOf.get(s.userId);
+    if (list) list.push(i);
+    else sessionsOf.set(s.userId, [i]);
+  });
   for (const l of linkRows) {
     const uid = idByEmail.get(l.email.toLowerCase());
     if (!uid || (userId && uid !== userId) || !l.usedAt) continue;
     const usedAt = l.usedAt.getTime();
-    const i = sessionRows.findIndex(
-      (s, i) => !matched.has(i) && s.userId === uid && Math.abs(s.createdAt.getTime() - usedAt) < 60_000,
-    );
+    const i = (sessionsOf.get(uid) ?? []).find(
+      (i) => !matched.has(i) && Math.abs(sessionRows[i]!.createdAt.getTime() - usedAt) < 60_000,
+    ) ?? -1;
     if (i >= 0) matched.add(i);
     // Invite links run 7 days, links from the login page 15 minutes
     const via = l.registration ? 'registration' : l.expiresAt.getTime() - l.createdAt.getTime() > DAY ? 'invite' : 'magic_link';
@@ -487,11 +499,18 @@ async function loadEvents(db: Database, { from, to, userId }: { from: Date; to: 
     }
   }
 
-  // Guests comment through a link; the newest link of the version at that time
-  const linkCreator = (versionId: string, at: Date) =>
-    allLinks
-      .filter((l) => l.versionId === versionId && l.createdAt <= at)
-      .sort((a, b) => b.createdAt.getTime() - a.createdAt.getTime())[0]?.createdById ?? null;
+  // Guests comment through a link; the newest link of the version at that time, the first of equally new ones
+  const linksOf = new Map<string, typeof allLinks>();
+  for (const l of allLinks) {
+    const list = linksOf.get(l.versionId);
+    if (list) list.push(l);
+    else linksOf.set(l.versionId, [l]);
+  }
+  const linkCreator = (versionId: string, at: Date) => {
+    let newest: (typeof allLinks)[number] | null = null;
+    for (const l of linksOf.get(versionId) ?? []) if (l.createdAt <= at && (!newest || l.createdAt > newest.createdAt)) newest = l;
+    return newest?.createdById ?? null;
+  };
   for (const { versionId, ...c } of commentRows) {
     events.push({
       type: 'comment',

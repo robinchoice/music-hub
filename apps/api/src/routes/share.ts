@@ -39,7 +39,7 @@ import { clientIp, rateLimit, tooManyRequests } from '../lib/rate-limit.js';
 import { createDownloadUrl } from '../storage/s3.js';
 import { sendListenAlertEmail } from '../services/email.js';
 import { liveVersion } from '../lib/trash.js';
-import { newestVersionId, shownVersionId } from '../lib/shown-version.js';
+import { newestVersionIds, shownVersionId } from '../lib/shown-version.js';
 import { mayDownload, membershipOf, versionAccess } from '../lib/access.js';
 import { replyTarget } from './comments.js';
 import { notBlocked } from '../lib/users.js';
@@ -494,9 +494,10 @@ export const shareRoutes = new Hono<AppEnv>()
       .orderBy(asc(tracks.sortOrder), asc(tracks.createdAt));
 
     // Tracks without anything to play yet stay out
+    const newest = await newestVersionIds(db, list.map((t) => t.id), link.follows);
     const shown: { track: (typeof list)[number]; versionId: string }[] = [];
     for (const track of list) {
-      const versionId = await newestVersionId(db, track.id, link.follows);
+      const versionId = newest.get(track.id);
       if (versionId) shown.push({ track, versionId });
     }
     // Behind a delivery the originals come only after paying, through the delivery's own downloads

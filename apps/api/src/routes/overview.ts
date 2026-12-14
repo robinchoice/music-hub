@@ -71,6 +71,12 @@ export const overviewRoutes = new Hono<AppEnv>()
       })
       .from(projectMembers)
       .where(inArray(projectMembers.projectId, projectIds));
+    const membersOf = new Map<string, typeof members>();
+    for (const m of members) {
+      const list = membersOf.get(m.projectId);
+      if (list) list.push(m);
+      else membersOf.set(m.projectId, [m]);
+    }
 
     const trackRows = await db
       .select({
@@ -219,8 +225,7 @@ export const overviewRoutes = new Hono<AppEnv>()
           myRoles: memberRoles({ role, extraRoles }),
           myRights: pickRights(membership),
           seenAt: iso(seenAt),
-          members: members
-            .filter((m) => m.projectId === project.id)
+          members: (membersOf.get(project.id) ?? [])
             .map((m) => ({ userId: m.userId, role: m.role, roles: memberRoles(m), canApprove: m.canApprove })),
         })),
       ),

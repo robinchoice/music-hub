@@ -122,6 +122,8 @@ export type OverviewIndex = {
   versionsOf: Map<string, OverviewVersion[]>;
   /** Comments and replies per version, oldest first */
   commentsOf: Map<string, OverviewComment[]>;
+  /** Listens per shared version */
+  listensOf: Map<string, OverviewListen[]>;
 };
 
 export function indexOverview(data: OverviewData, me: string): OverviewIndex {
@@ -135,6 +137,12 @@ export function indexOverview(data: OverviewData, me: string): OverviewIndex {
     if (list) list.push(c);
     else commentsOf.set(c.versionId, [c]);
   }
+  const listensOf = new Map<string, OverviewListen[]>();
+  for (const l of data.listens) {
+    const list = listensOf.get(l.versionId);
+    if (list) list.push(l);
+    else listensOf.set(l.versionId, [l]);
+  }
   return {
     data,
     me,
@@ -144,6 +152,7 @@ export function indexOverview(data: OverviewData, me: string): OverviewIndex {
     versions: new Map(data.versions.map((v) => [v.id, v])),
     versionsOf,
     commentsOf,
+    listensOf,
   };
 }
 
@@ -311,7 +320,7 @@ export function trackInfo(ix: OverviewIndex, track: OverviewTrack): TrackInfo {
       .map((m) => m.userId);
     if (latest.hasActiveShareLink) {
       const names = new Set<string>();
-      for (const l of ix.data.listens) if (l.versionId === latest.id && l.listenerName) names.add(l.listenerName);
+      for (const l of ix.listensOf.get(latest.id) ?? []) if (l.listenerName) names.add(l.listenerName);
       for (const c of comments) if (c.guestName) names.add(c.guestName);
       guests = names.size ? [...names] : [''];
     }
@@ -365,11 +374,17 @@ export function artistToSave(names: string[], input: string): string | null {
 }
 
 export function projectGroups(ix: OverviewIndex): ProjectGroup[] {
-  const infos = ix.data.tracks.map((t) => trackInfo(ix, t));
+  const infosOf = new Map<string, TrackInfo[]>();
+  for (const track of ix.data.tracks) {
+    const info = trackInfo(ix, track);
+    const list = infosOf.get(info.project.id);
+    if (list) list.push(info);
+    else infosOf.set(info.project.id, [info]);
+  }
   const byLast = (a: TrackInfo, b: TrackInfo) => b.last.at.localeCompare(a.last.at);
   return ix.data.projects
     .map((project) => {
-      const own = infos.filter((i) => i.project.id === project.id);
+      const own = infosOf.get(project.id) ?? [];
       const active = own.filter((i) => !i.done).sort(byLast);
       const done = own.filter((i) => i.done).sort(byLast);
       const lastAt = own.reduce((max, i) => (i.last.at > max ? i.last.at : max), '');
