@@ -320,7 +320,8 @@
     min-width: 0;
   }
   /* Narrow columns: the stage text wraps instead of leaving the card */
-  .meta :global(.stage) {
+  .meta :global(.stage),
+  .card :global(.turn) {
     white-space: normal;
   }
   .vchip {
@@ -376,7 +377,7 @@
   @media (max-width: 720px) {
     .board {
       grid-auto-flow: row;
-      grid-auto-columns: auto;
+      grid-auto-columns: minmax(0, 1fr);
       overflow-x: visible;
     }
     .col {

@@ -65,14 +65,16 @@
   }
   .head {
     display: flex;
+    flex-wrap: wrap;
     align-items: center;
     gap: 10px;
   }
   .head .name {
+    max-width: calc(100% - 30px);
     color: var(--color-text-primary);
     font-weight: 600;
     font-size: var(--text-sm);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     text-decoration: none;
   }
   .head .name:hover {
@@ -81,7 +83,7 @@
   .head span {
     font-size: var(--text-xs);
     color: var(--color-text-tertiary);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
   }
   .head .prog {
     margin-left: auto;
@@ -96,14 +98,14 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
-    height: 28px;
+    min-height: 28px;
     padding: 0 10px;
     border-radius: 8px;
     font-size: 12.5px;
     color: var(--color-text-primary);
     background: var(--color-bg-overlay);
     border: 1px solid var(--color-border-hover);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     text-decoration: none;
   }
   .unit:hover {

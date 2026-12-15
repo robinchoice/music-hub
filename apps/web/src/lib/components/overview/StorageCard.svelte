@@ -77,7 +77,11 @@
     border-top: 1px solid var(--color-border);
     color: var(--color-text-secondary);
   }
+  .top li span {
+    overflow-wrap: anywhere;
+  }
   .top b {
+    white-space: nowrap;
     color: var(--color-text-primary);
     font-weight: 500;
     font-variant-numeric: tabular-nums;

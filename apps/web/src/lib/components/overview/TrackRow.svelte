@@ -308,7 +308,7 @@
     white-space: nowrap;
   }
   /* Phone: name and time, below the waveform, below stage and turn */
-  @media (max-width: 640px) {
+  @container project (max-width: 852px) {
     .row {
       grid-template-columns: minmax(0, 1fr) auto;
       grid-template-areas: 'song last' 'wave wave' 'stage stage';

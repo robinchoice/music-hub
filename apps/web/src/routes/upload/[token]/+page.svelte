@@ -163,6 +163,7 @@
     min-height: 100vh;
   }
   .upload-page {
+    overflow-wrap: anywhere;
     flex: 1;
     width: 100%;
     max-width: 560px;
@@ -223,6 +224,11 @@
     flex-wrap: wrap;
     align-items: center;
     gap: var(--space-2);
+  }
+  .similar :global(.btn) {
+    white-space: normal;
+    height: auto;
+    min-height: 28px;
   }
   .similar .hint {
     flex-basis: 100%;

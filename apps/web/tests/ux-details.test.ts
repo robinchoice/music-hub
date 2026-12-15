@@ -135,3 +135,44 @@ test('a question comes in our own dialog, Escape there leaves the modal below op
   await question.getByRole('button', { name: 'Ja, weiter' }).click();
   await expect(field).not.toHaveValue(first);
 });
+
+test('regression: long project and track names push mobile controls off screen', async ({ page }) => {
+  const name = 'Sommerkonzerte_Akustiksession_Studiofassung_Dezember_Instrumentalversion';
+  const { project } = await (await page.request.post('/api/v1/projects', { data: { name } })).json();
+  const { track } = await (await page.request.post(`/api/v1/tracks/${project.id}`, { data: { name } })).json();
+  addVersion(track.id, userId, 'ready');
+  const { link } = await (await page.request.post(`/api/v1/upload-links/project/${project.id}`)).json();
+
+  const fits = async (selector: string) => {
+    const element = page.locator(selector).first();
+    await expect(element).toBeVisible();
+    expect(await element.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+  };
+  await page.goto(`/projects/${project.id}`);
+  await fits('.project-head h1');
+  await page.goto('/dashboard');
+  await expect(page.locator('.pj')).toContainText(name);
+  await fits('.pj');
+  await fits('.steps');
+  await fits('ul.top');
+  await page.goto('/board');
+  await expect(page.locator('.board .name')).toHaveText(name);
+  await fits('.filters');
+  await fits('.board .card');
+  if (page.viewportSize()!.width <= 720) await fits('.board');
+  await page.goto(`/upload/${link.token}`);
+  await expect(page.locator('.hint')).toContainText(name);
+  await fits('.hint');
+  await page.getByLabel('Für welchen Song?').fill(`${name} v2`);
+  await fits('.similar');
+});
+
+test('regression: project actions push the account button off the edge of a tablet', async ({ page }) => {
+  const { projectId } = await trackPage(page);
+  await page.setViewportSize({ width: 720, height: 900 });
+  await page.goto(`/projects/${projectId}`);
+  await expect(page.getByRole('button', { name: 'Teilen', exact: true })).toBeVisible();
+  await expect(page.locator('.topbar .me')).toBeInViewport({ ratio: 1 });
+  await expect(page.locator('.tidy-row')).toBeVisible();
+  expect(await page.locator('.tidy-row').evaluate((row) => row.scrollWidth <= row.clientWidth)).toBe(true);
+});

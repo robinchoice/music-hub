@@ -75,6 +75,7 @@
     margin-bottom: var(--space-4);
   }
   .chip {
+    overflow-wrap: anywhere;
     display: inline-flex;
     align-items: center;
     gap: 6px;

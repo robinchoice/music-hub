@@ -74,7 +74,7 @@
     background: var(--color-bg-subtle);
     color: var(--color-text-secondary);
     border: 1px solid var(--color-border);
-    white-space: nowrap;
+    overflow-wrap: anywhere;
     text-decoration: none;
   }
   .chip:hover {

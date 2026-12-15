@@ -695,6 +695,8 @@
   .project-page {
     padding: var(--space-6) var(--space-6) var(--space-12);
     max-width: 1100px;
+    container-name: project;
+    container-type: inline-size;
     --track-cols: minmax(185px, 1.15fr) minmax(200px, 1.75fr) minmax(200px, 1.2fr) minmax(130px, 0.8fr);
   }
   @media (max-width: 640px) {
@@ -732,6 +734,7 @@
     padding: var(--space-3) 0;
   }
   .project-head > div {
+    overflow-wrap: anywhere;
     min-width: 0;
     flex: 1 1 240px;
   }
@@ -786,7 +789,7 @@
   .more-list .phone-only {
     display: none;
   }
-  @media (max-width: 540px) {
+  @media (max-width: 1040px) {
     .more-list .phone-only {
       display: flex;
     }
@@ -1008,10 +1011,6 @@
     border-style: solid;
   }
   @media (max-width: 640px) {
-    .tidy-hint.wide,
-    .cols.tidy {
-      display: none;
-    }
     .pick {
       width: 36px;
     }
@@ -1047,7 +1046,8 @@
     color: var(--color-text-primary);
     background: var(--color-bg-raised);
   }
-  @media (max-width: 640px) {
+  @container project (max-width: 852px) {
+    .tidy-hint.wide,
     .cols {
       display: none;
     }

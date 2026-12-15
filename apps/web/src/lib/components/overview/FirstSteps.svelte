@@ -57,6 +57,12 @@
     align-content: start;
     justify-items: start;
   }
+  .steps :global(.btn) {
+    white-space: normal;
+    overflow-wrap: anywhere;
+    height: auto;
+    min-height: 36px;
+  }
   li.done {
     opacity: 0.6;
   }
