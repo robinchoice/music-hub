@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { dateLocale, t } from '$lib/i18n/index.js';
+  import { LOCALES } from '@music-hub/shared';
+  import { dateLocale, locale, setLocale, t } from '$lib/i18n/index.js';
   import { user } from '$lib/stores/auth.js';
   import { api } from '$lib/api/client.js';
   import { toastSuccess } from '$lib/stores/toast.js';
@@ -19,6 +20,7 @@
   import { pushStore, initPush, subscribePush, unsubscribePush } from '$lib/stores/push.svelte.js';
   import { titleHidden, setTitleHidden } from '$lib/media-session.js';
 
+  const languageNames = { de: 'Deutsch', en: 'English' };
   let name = $state('');
   let saving = $state(false);
   let hideTitle = $state(false);
@@ -73,6 +75,18 @@
     <h1>{t().overview.account.title}</h1>
     <p class="sub">{t().overview.account.sub}</p>
   </header>
+
+  <section class="card">
+    <h2 id="language">{t().overview.account.language}</h2>
+    <div class="languages" role="radiogroup" aria-labelledby="language">
+      {#each LOCALES as lang (lang)}
+        <label {lang}>
+          <input type="radio" name="language" value={lang} checked={locale() === lang} onchange={() => setLocale(lang)} />
+          {languageNames[lang]}
+        </label>
+      {/each}
+    </div>
+  </section>
 
   <section class="card">
     <h2>{t().overview.account.notifications}</h2>
@@ -216,11 +230,21 @@
     color: var(--color-text-primary);
     font-family: var(--font-mono);
   }
+  .languages,
   .push-row {
     display: flex;
     align-items: center;
     gap: var(--space-4);
     flex-wrap: wrap;
+  }
+  .languages label {
+    display: flex;
+    align-items: center;
+    gap: var(--space-2);
+    min-height: 44px;
+    font-size: var(--text-sm);
+    cursor: pointer;
+    accent-color: var(--color-accent);
   }
   .push-active {
     color: var(--color-text-secondary);

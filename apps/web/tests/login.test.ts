@@ -1,6 +1,28 @@
 import { expect, test, type Route } from '@playwright/test';
 import { addLoginCode, logIn, removeEmail, removeUser, sessionClientOf } from './session';
 
+test('account language switches immediately and survives a reload', async ({ page, context, baseURL }, info) => {
+  const id = await logIn(context, baseURL!);
+  try {
+    await page.goto('/account');
+    const german = page.getByRole('radio', { name: 'Deutsch' });
+    const english = page.getByRole('radio', { name: 'English' });
+    await expect(german).toBeChecked();
+    await english.check();
+    await expect(page.getByRole('radiogroup', { name: 'Language' })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'en');
+    await page.reload();
+    await expect(english).toBeChecked();
+    await expect(page.getByRole('heading', { name: 'Account', level: 1 })).toBeVisible();
+    await german.check();
+    await expect(page.getByRole('radiogroup', { name: 'Sprache' })).toBeVisible();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'de');
+    await page.screenshot({ path: info.outputPath('language.png') });
+  } finally {
+    removeUser(id);
+  }
+});
+
 test('the email code logs in within this browser and preserves next', async ({ page, context, baseURL }) => {
   const email = `test-${crypto.randomUUID()}@example.com`;
   const id = await logIn(context, baseURL!, 'Lena', email);

@@ -283,6 +283,7 @@ export const de = {
   // routes/(app)/account
   account: {
     title: 'Konto',
+    language: 'Sprache',
     sub: 'Dein Profil — sichtbar für andere im Projekt.',
     updatesOn: 'Updates per Mail eingeschaltet',
     updatesOff: 'Updates per Mail ausgeschaltet',
@@ -587,6 +588,7 @@ export const en: typeof de = {
 
   account: {
     title: 'Account',
+    language: 'Language',
     sub: 'Your profile — visible to others in the project.',
     updatesOn: 'Email updates turned on',
     updatesOff: 'Email updates turned off',
