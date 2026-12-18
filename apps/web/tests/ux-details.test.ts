@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
-import { addStem, addVersion, logIn, projectAction, removeUser } from './session.js';
+import { addStem, addVersion, finishProcessing, logIn, projectAction, removeUser } from './session.js';
 
 let userId: string;
 test.beforeEach(async ({ context, baseURL }) => {
@@ -73,6 +73,35 @@ test('a failed offline download shows as an error', async ({ page }) => {
 test.describe(() => {
   // The fake bucket shares the origin here, the service worker would answer the download itself
   test.use({ serviceWorkers: 'block' });
+
+  test('the processed MP3 downloads from the player and the version list', async ({ page }) => {
+    const { projectId, trackId, versionId } = await trackPage(page);
+    const path = `/projects/${projectId}/tracks/${trackId}`;
+    await page.goto(path);
+    await page.getByRole('button', { name: 'Weitere Aktionen' }).first().click();
+    await expect(page.getByRole('menuitem', { name: 'Original herunterladen' })).toBeVisible();
+    await expect(page.getByRole('menuitem', { name: 'MP3 herunterladen' })).toHaveCount(0);
+    finishProcessing(trackId, versionId);
+    await page.route('**/test/stream/audio.mp3?**', (route) => {
+      const params = new URL(route.request().url()).searchParams;
+      return route.fulfill({
+        headers: {
+          'content-type': params.get('response-content-type') ?? 'audio/mpeg',
+          'content-disposition': params.get('response-content-disposition') ?? 'inline',
+        },
+        body: 'ID3',
+      });
+    });
+    await page.reload();
+    await page.getByRole('button', { name: 'Weitere Aktionen' }).first().click();
+    const playerDownload = page.waitForEvent('download');
+    await page.getByRole('menuitem', { name: 'MP3 herunterladen' }).click();
+    expect((await playerDownload).suggestedFilename()).toBe('mix.mp3');
+    await page.goto(`${path}/files`);
+    const listDownload = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'V1 MP3 herunterladen' }).click();
+    expect((await listDownload).suggestedFilename()).toBe('mix.mp3');
+  });
 
   test('the original downloads in the same window instead of a blocked popup', async ({ page, baseURL }) => {
     const { projectId, trackId, versionId } = await trackPage(page);

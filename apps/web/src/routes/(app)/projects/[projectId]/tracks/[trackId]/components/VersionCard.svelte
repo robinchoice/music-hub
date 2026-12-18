@@ -1,4 +1,5 @@
 <script lang="ts">
+  import { downloadVersion } from '$lib/api/client.js';
   import type { Snippet } from 'svelte';
   import Badge from '$lib/components/ui/Badge.svelte';
   import Button from '$lib/components/ui/Button.svelte';
@@ -32,7 +33,6 @@
     onFinish = null,
     onCompare,
     onEdit,
-    onDownload,
     onOfflineDownload,
     onOfflineRemove,
     onBranch,
@@ -70,7 +70,6 @@
     onFinish?: (() => void) | null;
     onCompare: () => void;
     onEdit: () => void;
-    onDownload: () => void;
     onOfflineDownload: (quality: OfflineQuality) => void;
     onOfflineRemove: () => void;
     onBranch: () => void;
@@ -195,7 +194,10 @@
               <button role="menuitem" onclick={() => pick(onEdit)}><Icon name="edit" size={14} /> {t().track.versionCard.labelAndNotes}</button>
             {/if}
             {#if canDownload}
-              <button role="menuitem" onclick={() => pick(onDownload)}><Icon name="download" size={14} /> {t().track.versionCard.downloadOriginal}</button>
+              {#if version.streamFileKey}
+                <button role="menuitem" onclick={() => pick(() => downloadVersion(version.id, 'mp3'))}><Icon name="download" size={14} /> {t().track.versionCard.downloadMp3}</button>
+              {/if}
+              <button role="menuitem" onclick={() => pick(() => downloadVersion(version.id, 'original'))}><Icon name="download" size={14} /> {t().track.versionCard.downloadOriginal}</button>
             {/if}
             {#if offlineAvailable}
               <button role="menuitem" onclick={() => pick(onOfflineRemove)}><Icon name="cloud-check" size={14} /> {t().track.versionCard.removeOffline}</button>

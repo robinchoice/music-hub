@@ -569,7 +569,7 @@ test('the paywall: no download and no original stream before paying, the approve
   const withMp3 = await call(`/share/public/${shown.tracks[0]!.token}`);
   const first = await withMp3.text();
   expect(first).not.toContain(songs[0]!.v1.originalFileKey);
-  expect(JSON.parse(first)).toMatchObject({ downloadUrl: null, processing: false, streamUrl: `https://bucket.test/${songs[0]!.v1.streamFileKey}` });
+  expect(JSON.parse(first)).toMatchObject({ downloadUrl: null, mp3DownloadUrl: null, processing: false, streamUrl: `https://bucket.test/${songs[0]!.v1.streamFileKey}` });
   const without = await call(`/share/public/${shown.tracks[1]!.token}`);
   const second = await without.text();
   expect(second).not.toContain(noMp3.originalFileKey);

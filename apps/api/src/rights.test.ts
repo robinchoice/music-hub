@@ -7,7 +7,12 @@ import { generateToken, hashToken } from './middleware/auth.js';
 import type { AppEnv } from './types.js';
 
 const s3 = await import('./storage/s3.js');
-mock.module('./storage/s3.js', () => ({ ...s3, createDownloadUrl: async () => 'https://bucket.test/get', getObjectSize: async () => 1234 }));
+mock.module('./storage/s3.js', () => ({
+  ...s3,
+  createDownloadUrl: async (key: string, _expires?: number, name?: string) =>
+    key.endsWith('.mp3') ? `https://bucket.test/${key}?name=${name}` : 'https://bucket.test/get',
+  getObjectSize: async () => 1234,
+}));
 const { commentRoutes } = await import('./routes/comments.js');
 const { shareRoutes } = await import('./routes/share.js');
 const { stemRoutes } = await import('./routes/stems.js');
@@ -51,6 +56,7 @@ const version = async (trackId: string, versionNumber: number, createdById: stri
       originalFileName: `mix-${versionNumber}.wav`,
       mimeType: 'audio/wav',
       fileSize: 5000,
+      streamFileKey: `stream/${versionNumber}.mp3`,
       originalFileKey: `test/${crypto.randomUUID()}/mix.wav`,
       createdById,
     })
@@ -95,6 +101,18 @@ test('originals go only to roles with the download right, listening to every mem
   expect((await call(`/versions/${versionId}/download-url`, { headers: producer.headers })).status).toBe(200);
   expect((await call(`/versions/${versionId}/audio?quality=original`, { headers: viewer.headers })).status).toBe(403);
   expect((await call(`/versions/${versionId}/stream-url`, { headers: viewer.headers })).status).toBe(200);
+});
+
+test('MP3 downloads require download rights and never fall back to the original', async () => {
+  const path = `/versions/${versionId}/download-url?format=mp3`;
+  expect((await call(path, { headers: viewer.headers })).status).toBe(403);
+  expect(await json<{ url: string }>(await call(path, { headers: producer.headers }))).toEqual({ url: 'https://bucket.test/stream/1.mp3?name=mix-1.mp3' });
+  await db.update(versions).set({ streamFileKey: null }).where(eq(versions.id, versionId));
+  try {
+    expect((await call(path, { headers: producer.headers })).status).toBe(404);
+  } finally {
+    await db.update(versions).set({ streamFileKey: 'stream/1.mp3' }).where(eq(versions.id, versionId));
+  }
 });
 
 test('stems and the ZIP follow the same right', async () => {
@@ -163,13 +181,16 @@ test('a share link grants at most what its creator may', async () => {
   const listenOnly = await share(viewer);
   expect(listenOnly.link).toMatchObject({ allowComments: false, allowDownload: false });
   const publicPage = await json<{ downloadUrl: string | null; allowComments: boolean; comments: unknown[] }>(await call(`/share/public/${listenOnly.link.token}`));
-  expect(publicPage).toMatchObject({ downloadUrl: null, allowComments: false, comments: [] });
+  expect(publicPage).toMatchObject({ downloadUrl: null, mp3DownloadUrl: null, allowComments: false, comments: [] });
   expect((await call(`/share/public/${listenOnly.link.token}/comments`, { method: 'POST', body: { body: 'Hi', guestName: 'Kim' } })).status).toBe(403);
 
   expect((await share(label)).link).toMatchObject({ allowComments: true, allowDownload: false });
   const full = await share(producer);
   expect(full.link).toMatchObject({ allowComments: true, allowDownload: true });
-  expect((await json<{ downloadUrl: string | null }>(await call(`/share/public/${full.link.token}`))).downloadUrl).toBe('https://bucket.test/get');
+  expect(await json(await call(`/share/public/${full.link.token}`))).toMatchObject({
+    downloadUrl: 'https://bucket.test/get',
+    mp3DownloadUrl: 'https://bucket.test/stream/1.mp3?name=mix-1.mp3',
+  });
 });
 
 test('a link loses what its creator lost, and shows comments only while comments are allowed', async () => {
@@ -184,7 +205,7 @@ test('a link loses what its creator lost, and shows comments only while comments
 
   await setRole(producer.id, 'viewer', false);
   page = await json(await call(`/share/public/${link.token}`));
-  expect(page).toMatchObject({ downloadUrl: null, allowComments: false, comments: [] });
+  expect(page).toMatchObject({ downloadUrl: null, mp3DownloadUrl: null, allowComments: false, comments: [] });
   expect((await call(`/share/public/${link.token}/comments`, { method: 'POST', body: { body: 'Hi', guestName: 'Kim' } })).status).toBe(403);
   expect((await call(`/share/public/${link.token}/review`, { method: 'POST', body: { verdict: 'fine', guestName: 'Kim' } })).status).toBe(403);
   await setRole(producer.id, 'producer', true);

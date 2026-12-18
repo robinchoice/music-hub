@@ -56,7 +56,7 @@ export function finishProcessing(trackId: string, versionId: string) {
   bun(`
     import { eq } from 'drizzle-orm';
     import { versions } from '@music-hub/db';
-    await db.update(versions).set({ status: 'ready', duration: 180 }).where(eq(versions.id, ${JSON.stringify(versionId)}));
+    await db.update(versions).set({ status: 'ready', duration: 180, streamFileKey: 'test/stream/audio.mp3' }).where(eq(versions.id, ${JSON.stringify(versionId)}));
     await db.$client.notify('track_events', JSON.stringify({ trackId: ${JSON.stringify(trackId)}, type: 'version:status', data: { versionId: ${JSON.stringify(versionId)}, status: 'ready' } }));
   `);
 }

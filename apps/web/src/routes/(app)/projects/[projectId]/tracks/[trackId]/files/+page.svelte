@@ -3,7 +3,7 @@
   import { page } from '$app/stores';
   import { goto } from '$app/navigation';
   import { t } from '$lib/i18n/index.js';
-  import { api } from '$lib/api/client.js';
+  import { api, downloadVersion } from '$lib/api/client.js';
   import { user } from '$lib/stores/auth.js';
   import { loadOverview, overviewIndex } from '$lib/stores/overview.js';
   import Button from '$lib/components/ui/Button.svelte';
@@ -95,12 +95,6 @@
 
   const details = (v: Version) =>
     [v.originalFileName, v.duration ? formatTime(v.duration) : '', isProcessing(v) ? m.processing : ''].filter(Boolean).join(' · ');
-
-  // The URL answers as an attachment, so the page stays
-  async function download(v: Version) {
-    const res = await api.get<{ url: string }>(`/versions/${v.id}/download-url`);
-    window.location.href = res.url;
-  }
 </script>
 
 <TopBar settingsHref="/projects/{projectId}/settings" crumbs={[...musicCrumbs(artist, { id: projectId, name: project?.name ?? '…' }, true), { label: track?.name ?? '…' }]}>
@@ -146,7 +140,10 @@
                 <span class="when">{formatWhen(v.createdAt)}</span>
               </a>
               {#if can.canDownload && !isProcessing(v)}
-                <button class="row-btn" onclick={() => download(v)} title={m.downloadOf(`V${v.versionNumber}`)} aria-label={m.downloadOf(`V${v.versionNumber}`)}>
+                {#if v.streamFileKey}
+                  <button class="row-btn" onclick={() => downloadVersion(v.id, 'mp3')} title={m.downloadOf(`V${v.versionNumber} MP3`)} aria-label={m.downloadOf(`V${v.versionNumber} MP3`)}>MP3</button>
+                {/if}
+                <button class="row-btn" onclick={() => downloadVersion(v.id, 'original')} title={m.downloadOf(`V${v.versionNumber}`)} aria-label={m.downloadOf(`V${v.versionNumber}`)}>
                   <Icon name="download" size={14} />
                 </button>
               {/if}
@@ -289,7 +286,8 @@
   .row-btn {
     display: grid;
     place-items: center;
-    width: 36px;
+    min-width: 36px;
+    font-size: var(--text-xs);
     height: 36px;
     flex-shrink: 0;
     border: none;

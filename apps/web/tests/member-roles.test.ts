@@ -50,7 +50,7 @@ test('the owner changes single rights of a person and resets them to the roles',
 
   await page.getByRole('button', { name: `${email} bearbeiten` }).click();
   const dialog = page.getByRole('dialog');
-  const download = dialog.getByRole('switch', { name: /Originale herunterladen/ });
+  const download = dialog.getByRole('switch', { name: /Originale und MP3s herunterladen/ });
   await expect(download).not.toBeChecked();
   await download.check();
   await expect(page.locator('.member-row').filter({ hasText: email })).toContainText('Rechte angepasst');
@@ -75,7 +75,7 @@ test('the owner invites with single rights', async ({ page }) => {
   await form.getByRole('button', { name: 'Label' }).click();
   await form.getByRole('button', { name: 'Artist' }).click();
   await form.getByText('Rechte einzeln anpassen').click();
-  const download = form.getByRole('switch', { name: /Originale herunterladen/ });
+  const download = form.getByRole('switch', { name: /Originale und MP3s herunterladen/ });
   // Label alone presets no download
   await expect(download).not.toBeChecked();
   await download.check();

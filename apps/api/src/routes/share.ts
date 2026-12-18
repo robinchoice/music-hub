@@ -36,6 +36,7 @@ import {
 } from '@music-hub/db';
 import { requireAuth, generateToken } from '../middleware/auth.js';
 import { clientIp, rateLimit, tooManyRequests } from '../lib/rate-limit.js';
+import { mp3DownloadUrl } from '../lib/versions.js';
 import { createDownloadUrl } from '../storage/s3.js';
 import { sendListenAlertEmail } from '../services/email.js';
 import { liveVersion } from '../lib/trash.js';
@@ -745,7 +746,7 @@ export const shareRoutes = new Hono<AppEnv>()
       ? await createDownloadUrl(version.waveformDataKey)
       : null;
     const downloadUrl = !paywall && link.allowDownload && mayDownload(membership)
-      ? await createDownloadUrl(version.originalFileKey)
+      ? await createDownloadUrl(version.originalFileKey, 3600, version.originalFileName)
       : null;
     // A link for listening only shows no comments either, they belong to the people in the project
     const allowComments = link.allowComments && membership.canComment;
@@ -793,6 +794,7 @@ export const shareRoutes = new Hono<AppEnv>()
       streamUrl,
       waveformUrl,
       downloadUrl,
+      mp3DownloadUrl: downloadUrl ? await mp3DownloadUrl(version) : null,
       allowComments,
       comments: versionComments,
       reviews: guestReviewRows,

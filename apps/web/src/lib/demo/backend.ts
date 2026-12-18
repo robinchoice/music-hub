@@ -328,6 +328,7 @@ function withCounts(v: DemoVersion): Version & DemoVersion {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
   return {
     ...v,
+    streamFileKey: v.audio,
     openCommentCount: topLevel.filter((c) => !c.resolvedAt).length,
     rejectionReason: v.status === 'rejected' ? (change?.note ?? (rejection ? rejection.body.slice(REJECTION_PREFIX.length) : null)) : null,
   };

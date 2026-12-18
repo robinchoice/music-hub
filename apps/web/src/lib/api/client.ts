@@ -70,6 +70,15 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
   return res.json();
 }
 
+export async function downloadVersion(id: string, format: 'original' | 'mp3') {
+  const query = format === 'mp3' ? '?format=mp3' : '';
+  const { url } = await request<{ url: string }>(`/versions/${id}/download-url${query}`);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = '';
+  link.click();
+}
+
 export const api = {
   get: <T>(path: string, silent = false) => request<T>(path, { silent }),
   post: <T>(path: string, body?: unknown, silent = false) =>

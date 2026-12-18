@@ -24,7 +24,7 @@ import { reachOf } from '../lib/users.js';
 import { notifyUser } from '../services/push.js';
 import { sendReviewReminderEmail } from '../services/email.js';
 import { publish } from '../services/sse.js';
-import { addVersion, lockTrack } from '../lib/versions.js';
+import { addVersion, lockTrack, mp3DownloadUrl } from '../lib/versions.js';
 import { mayDownload, membershipOf, trackAccess, versionAccess } from '../lib/access.js';
 import type { AppEnv } from '../types.js';
 import { liveTrackId, moveVersion, refuse, splitVersion } from '../lib/track-moves.js';
@@ -361,7 +361,10 @@ export const versionRoutes = new Hono<AppEnv>()
     if (!membership) return c.json({ error: 'Not found' }, 404);
     if (!mayDownload(membership)) return c.json({ error: 'Forbidden' }, 403);
 
-    const url = await createDownloadUrl(version.originalFileKey);
+    const url = c.req.query('format') === 'mp3'
+      ? await mp3DownloadUrl(version)
+      : await createDownloadUrl(version.originalFileKey, 3600, version.originalFileName);
+    if (!url) return c.json({ error: 'Not found' }, 404);
     return c.json({ url });
   })
 

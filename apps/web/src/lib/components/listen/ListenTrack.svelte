@@ -36,6 +36,7 @@
     processing?: boolean;
     waveformUrl: string | null;
     downloadUrl: string | null;
+    mp3DownloadUrl: string | null;
     allowComments: boolean;
     comments: Comment[];
     /** Guest reviews of the version, to tell which of your comments the next "Done" sends */
@@ -381,9 +382,10 @@
 
       {#if data.downloadUrl}
         <div class="actions">
-          <a href={data.downloadUrl} target="_blank" rel="noopener">
-            <Button variant="ghost" size="sm">{t().guest.listenTrack.downloadOriginal}</Button>
-          </a>
+          {#if data.mp3DownloadUrl}
+            <Button href={data.mp3DownloadUrl} variant="ghost" size="sm">↓ {t().track.versionCard.downloadMp3}</Button>
+          {/if}
+          <Button href={data.downloadUrl} variant="ghost" size="sm">{t().guest.listenTrack.downloadOriginal}</Button>
         </div>
       {/if}
 
@@ -582,7 +584,7 @@
     font-size: var(--text-sm);
     width: 100%;
   }
-  .actions { display: flex; justify-content: flex-end; }
+  .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; }
   .comment-form {
     display: flex;
     flex-direction: column;

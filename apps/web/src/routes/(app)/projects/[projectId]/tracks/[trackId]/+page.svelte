@@ -587,13 +587,6 @@
     void loadOverview();
   }
 
-  // The URL answers as an attachment, so the page stays; a window opened after the await would be a blocked popup
-  async function handleDownload() {
-    if (!selectedVersion) return;
-    const res = await api.get<{ url: string }>(`/versions/${selectedVersion.id}/download-url`);
-    window.location.href = res.url;
-  }
-
   // The tab and the version stay in the URL, so a reload lands on the same view
   function setView(id: string) {
     comparePair = false;
@@ -1045,7 +1038,6 @@
           onFinish={canFinish ? openReview : null}
           onCompare={() => setView('compare')}
           onEdit={openVersionEdit}
-          onDownload={handleDownload}
           onOfflineDownload={handleOfflineDownload}
           onOfflineRemove={handleOfflineRemove}
           onBranch={startBranch}

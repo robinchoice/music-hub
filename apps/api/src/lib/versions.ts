@@ -1,6 +1,13 @@
 import { and, eq, isNull, sql } from 'drizzle-orm';
 import { tracks, versionNotices, versions, type Database } from '@music-hub/db';
+import { createDownloadUrl } from '../storage/s3.js';
 import { enqueueAudioJob } from '../services/audio-jobs.js';
+
+export function mp3DownloadUrl(version: Pick<typeof versions.$inferSelect, 'streamFileKey' | 'originalFileName'>) {
+  if (!version.streamFileKey) return null;
+  const name = version.originalFileName.replace(/\.[^.]+$/, '') + '.mp3';
+  return createDownloadUrl(version.streamFileKey, 3600, name, 'audio/mpeg');
+}
 
 // How a version enters a track, the same for an upload, a file of an import and an automatic mix:
 // lockTrack first, then addVersion in the same transaction. Storage and rights stay with the caller.

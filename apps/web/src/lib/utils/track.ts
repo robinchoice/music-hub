@@ -19,6 +19,7 @@ export type Version = {
   notes: string | null;
   status: string;
   originalFileName: string;
+  streamFileKey?: string | null;
   duration: number | null;
   integratedLufs?: number | null;
   sampleRate?: number | null;
