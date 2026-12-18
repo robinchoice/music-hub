@@ -181,13 +181,13 @@
 
   const can = $derived(capabilities(rights));
   const canUpload = $derived(can.canUpload);
-  // Nothing here yet, not even a guest's note: one drop field instead of the version and stem buttons
-  const blank = $derived(
+  const showFirstDrop = $derived(
     canUpload && !loading && !missing && versions.length === 0 && stems.length === 0 && guestNotes.length === 0 && !mixState && !showUpload && !showStemUpload,
   );
+  const blank = $derived(showFirstDrop && trackFiles.length === 0);
 
-  // What a drop on the empty track brought: versions, stems or a mix in the making
   async function afterBlankDrop(result: { files: number; tracks: number }) {
+    if (result.files) void loadFiles();
     if (!result.tracks) return;
     const res = await api.get<{ stems: Stem[]; guestNotes?: GuestNote[] }>(`/stems/track/${trackId}`);
     stems = res.stems;
@@ -784,7 +784,7 @@
         <Icon name="git-branch" size={14} /> <span class="btn-label">{t().track.page.makeOpen}</span>
       </Button>
     {/if}
-    {#if canUpload && !blank}
+    {#if canUpload && !showFirstDrop}
       <Button size="sm" onclick={openUpload}>
         <Icon name="upload" size={14} /> {t().track.versionList.newVersion}
       </Button>
@@ -994,7 +994,7 @@
         {:else}
           <Skeleton height="24rem" variant="rect" />
         {/if}
-      {:else if blank && projectId}
+      {:else if showFirstDrop && projectId}
         <div class="blank-drop">
           <ProjectDrop projectId={projectId} {trackId} {trackName} big onDone={afterBlankDrop} />
         </div>

@@ -116,6 +116,37 @@ test('any file goes into the project once, counts towards the uploader and is li
   expect((await call(`/files/${byName['Roller.als'].id}/download-url`, { headers: owner.headers })).status).toBe(200);
 });
 
+test('Logic archives on one track keep separate downloads and count towards storage', async () => {
+  const before = (await storageOf(db, producer.id)).used;
+  const mimeType = 'application/zip';
+  const names = ['Roller-1.logicx.zip', 'Roller-2.logicx.zip'];
+  for (const originalFileName of names) {
+    const fileKey = await uploadKey(producer, originalFileName, mimeType);
+    const res = await call(`/files/project/${projectId}`, {
+      method: 'POST', headers: producer.headers, body: { fileKey, originalFileName, mimeType, trackId },
+    });
+    expect(res.status).toBe(201);
+    const { file } = await res.json() as { file: { id: string } };
+    const path = `/files/${file.id}/download-url`;
+    expect((await call(path, { headers: viewer.headers })).status).toBe(403);
+    expect((await call(`/files/${file.id}/stream-url`, { headers: owner.headers })).status).toBe(404);
+    expect(await (await call(path, { headers: owner.headers })).json()).toEqual({ url: `https://bucket.test/${fileKey}?download` });
+  }
+  const list = await call(`/files/project/${projectId}`, { headers: owner.headers });
+  const { files } = await list.json() as { files: { trackId: string | null; originalFileName: string }[] };
+  expect(files.filter((f) => f.trackId === trackId).map((f) => f.originalFileName)).toEqual([...names].reverse());
+  expect((await storageOf(db, producer.id)).used).toBe(before + 200);
+});
+
+test('project upload URLs accept exactly 500 MiB and reject larger ZIPs and audio', async () => {
+  const limit = 500 * 1024 * 1024;
+  const request = (fileName: string, mimeType: string, fileSize: number) =>
+    call(`/files/project/${projectId}/upload-url`, { method: 'POST', headers: producer.headers, body: { fileName, mimeType, fileSize } });
+  expect((await request('Roller.logicx.zip', 'application/zip', limit)).status).toBe(200);
+  expect((await request('Roller.logicx.zip', 'application/zip', limit + 1)).status).toBe(400);
+  expect((await request('Roller.wav', 'audio/wav', limit + 1)).status).toBe(400);
+});
+
 test('a file goes into the trash and comes back', async () => {
   const key = await uploadKey(producer, 'Notizen.pdf', 'application/pdf');
   const { file } = (await (await register(producer, key, 'Notizen.pdf', 'application/pdf')).json()) as { file: { id: string } };

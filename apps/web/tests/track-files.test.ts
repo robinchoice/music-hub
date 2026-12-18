@@ -35,6 +35,24 @@ test('a track lists the files filed next to it and takes new ones', async ({ pag
   expect(sent).toMatchObject({ fileKey: 'test/lyrics.txt', originalFileName: 'Lyrics.txt', trackId: track.id });
 });
 
+test('regression: a song with only Logic archives exposes each download before the first mix', async ({ page }) => {
+  const { project } = await (await page.request.post('/api/v1/projects', { data: { name: 'Nachtbus EP' } })).json();
+  const { track } = await (await page.request.post(`/api/v1/tracks/${project.id}`, { data: { name: 'Intro' } })).json();
+  const names = ['Intro 2026-12-17.logicx.zip', 'Intro 2026-12-18.logicx.zip'];
+  const ids = names.map((name) => addFile(project.id, track.id, userId, name, 'application/zip'));
+  await page.goto(`/projects/${project.id}/tracks/${track.id}`);
+  await page.getByRole('button', { name: '2 Dateien' }).click();
+  await expect(page.locator('ul.files li b')).toHaveText([...names].reverse());
+  for (const [i, name] of names.entries()) {
+    const url = `https://bucket.test/${ids[i]}`;
+    await page.route(url, (route) => route.fulfill({ headers: { 'Content-Disposition': `attachment; filename="${name}"` }, body: 'test' }));
+    await page.route(`**/files/${ids[i]}/download-url`, (route) => route.fulfill({ json: { url } }));
+    const download = page.waitForEvent('download');
+    await page.getByTitle(`${name} herunterladen`).click();
+    expect((await download).suggestedFilename()).toBe(name);
+  }
+});
+
 test('a project opens from Meine Musik with its tracks as folders of versions, stems and files', async ({ page, isMobile }) => {
   const { project } = await (await page.request.post('/api/v1/projects', { data: { name: 'Nachtbus EP', artist: 'Tiefgang' } })).json();
   const track = (await (await page.request.post(`/api/v1/tracks/${project.id}`, { data: { name: 'Letzte Bahn' } })).json()).track;
