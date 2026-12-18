@@ -1,0 +1,2 @@
+ALTER TABLE "logic_uploads" ADD COLUMN "part_size" integer DEFAULT 67108864 NOT NULL;--> statement-breakpoint
+ALTER TABLE "logic_uploads" ADD CONSTRAINT "logic_part_size" CHECK ("logic_uploads"."part_size" IN (33554432, 67108864));

@@ -48,6 +48,8 @@ const uploadKey = async (p: Person, fileName: string, mimeType = 'audio/wav', pr
 const register = (p: Person, fileKey: string, originalFileName: string, mimeType = 'audio/wav') =>
   call(`/files/project/${projectId}`, { method: 'POST', body: { fileKey, originalFileName, mimeType }, headers: p.headers });
 
+const assembled = new Set<string>();
+let onFinish: (() => Promise<void>) | undefined;
 const finished: unknown[] = [];
 const discarded: string[] = [];
 beforeAll(async () => {
@@ -60,7 +62,12 @@ beforeAll(async () => {
     beginMultipart: async () => 'opaque-s3-id',
     partUrl: async (_key: string, _id: string, n: number, size: number) => `https://bucket.test/${n}/${size}`,
     finishMultipart: async (...args: unknown[]) => { finished.push(args.slice(0, 3)); },
-    discardMultipart: async (key: string) => { discarded.push(key); },
+    finishArchive: async (key: string) => {
+      const ready = assembled.has(key);
+      await onFinish?.();
+      return ready;
+    },
+    discardMultipart: async (key: string) => { discarded.push(key); assembled.delete(key); },
   }));
   [owner, producer, viewer] = await Promise.all([user('Robin'), user('Kai'), user('Lea')]);
   const [project] = await db.insert(projects).values({ name: 'Werbespot', createdById: owner.id }).returning();
@@ -284,6 +291,7 @@ test('Logic multipart binds the archive, exact part sizes, project and uploader 
   const large = await begin(max);
   expect((await logic('part', { uploadId: large, partNumber: 128 })).status).toBe(200);
   expect((await logic('part', { uploadId: large, partNumber: 129 })).status).toBe(400);
+  expect((await syncPart(producer, large, 1)).status).toBe(404);
   await logic('abort', { uploadId: large });
   const uploadId = await begin();
   const part = { uploadId, partNumber: 1 };
@@ -337,4 +345,92 @@ test('Logic checks quota, rights, actual bytes, expiry and simultaneous starts',
   expect((await register(producer, `projects/${projectId}/uploads/${crypto.randomUUID()}/file/oversize.zip`, 'oversize.zip')).status).toBe(413);
   await db.update(rateLimits).set({ count: 20 * 1024 ** 3 }).where(eq(rateLimits.key, `upload-volume:${producer.id}`));
   expect((await logic('start', archive())).status).toBe(429);
+  await db.delete(rateLimits).where(eq(rateLimits.key, `upload-volume:${producer.id}`));
+});
+
+const archiveLimit = 8 * 1024 ** 3;
+const startArchive = (p: Person, fileSize = archiveLimit, fileName = 'Roller.logicx.zip', project = projectId) =>
+  call('/files/archives', { method: 'POST', headers: p.headers, body: { projectId: project, trackId, fileName, fileSize } });
+const syncPart = (p: Person, id: string, number: number) =>
+  call(`/files/archives/${id}/parts/${number}`, { method: 'POST', headers: p.headers });
+const complete = (p: Person, id: string) => call(`/files/archives/${id}/complete`, { method: 'POST', headers: p.headers });
+const cancel = (p: Person, id: string) => call(`/files/archives/${id}`, { method: 'DELETE', headers: p.headers });
+
+test('large Logic uploads are bounded, owned, track-specific and counted once even on concurrent completion', async () => {
+  expect((await startArchive(viewer)).status).toBe(403);
+  expect((await startArchive(owner, archiveLimit, 'a.logicx.zip', otherProjectId)).status).toBe(403);
+  for (const name of ['Roller.wav', 'Roller.zip', '../Roller.logicx.zip']) expect((await startArchive(owner, archiveLimit, name)).status).toBe(400);
+  expect((await startArchive(owner, 500 * 1024 ** 2)).status).toBe(400);
+  expect((await startArchive(owner, archiveLimit + 1)).status).toBe(400);
+  const before = (await storageOf(db, owner.id)).used;
+  const res = await startArchive(owner);
+  expect(res.status).toBe(201);
+  const { id, partSize, partCount } = await res.json() as { id: string; partSize: number; partCount: number };
+  expect([partSize, partCount]).toEqual([32 * 1024 ** 2, 256]);
+  expect((await logic('part', { uploadId: id, partNumber: 1 }, owner)).status).toBe(404);
+  expect(await (await syncPart(owner, id, 256)).json()).toEqual({ uploadUrl: 'https://bucket.test/256/33554432' });
+  expect((await syncPart(owner, id, 0)).status).toBe(400);
+  expect((await syncPart(owner, id, 257)).status).toBe(400);
+  expect((await syncPart(producer, id, 1)).status).toBe(404);
+  expect((await cancel(producer, id)).status).toBe(404);
+  expect((await complete(producer, id)).status).toBe(404);
+  expect((await complete(owner, id)).status).toBe(409);
+  expect((await storageOf(db, owner.id)).used).toBe(before);
+  const key = `logic/${id}.logicx.zip`;
+  assembled.add(key);
+  const results = await Promise.all([complete(owner, id), complete(owner, id)]);
+  for (const result of results) expect(await result.json()).toEqual({ file: { id } });
+  expect((await storageOf(db, owner.id)).used).toBe(before + archiveLimit);
+  const [file] = await db.select().from(projectFiles).where(eq(projectFiles.id, id));
+  expect(file).toMatchObject({ fileKey: key, trackId, projectId, mimeType: 'application/zip', originalFileName: 'Roller.logicx.zip' });
+  expect((await cancel(owner, id)).status).toBe(404);
+  expect((await call(`/files/${id}/download-url`, { headers: viewer.headers })).status).toBe(403);
+  expect((await call(`/files/${id}/download-url`, { headers: producer.headers })).status).toBe(200);
+  expect((await call(`/files/${id}/stream-url`, { headers: owner.headers })).status).toBe(404);
+  expect((await call(`/files/${id}/stem`, { method: 'POST', headers: owner.headers, body: { trackId } })).status).toBe(400);
+});
+
+test('a short last part, changed rights, quota, cancellation and expired sessions', async () => {
+  const size = 512 * 1024 ** 2 + 1;
+  const { id } = await (await startArchive(producer, size)).json() as { id: string };
+  const key = `logic/${id}.logicx.zip`;
+  expect(await (await syncPart(producer, id, 17)).json()).toEqual({ uploadUrl: `https://bucket.test/17/1` });
+  assembled.add(key);
+  await db.update(projects).set({ isArchived: true }).where(eq(projects.id, projectId));
+  expect((await syncPart(producer, id, 1)).status).toBe(403);
+  expect((await complete(producer, id)).status).toBe(403);
+  await db.update(projects).set({ isArchived: false }).where(eq(projects.id, projectId));
+  await db.update(users).set({ storageLimit: 100 }).where(eq(users.id, producer.id));
+  expect((await complete(producer, id)).status).toBe(413);
+  expect((await startArchive(producer)).status).toBe(413);
+  await db.update(users).set({ storageLimit: null }).where(eq(users.id, producer.id));
+  expect((await cancel(producer, id)).status).toBe(200);
+  expect(discarded).toContain(key);
+  expect(assembled.has(key)).toBe(false);
+  expect((await complete(producer, id)).status).toBe(404);
+  const { id: stale } = await (await startArchive(producer)).json() as { id: string };
+  await db.update(logicUploads).set({ expiresAt: new Date(0) }).where(eq(logicUploads.id, stale));
+  expect((await syncPart(producer, stale, 1)).status).toBe(404);
+  expect((await complete(producer, stale)).status).toBe(404);
+  await expireLogicUploads(db);
+  expect(discarded).toContain(`logic/${stale}.logicx.zip`);
+  const { id: last } = await (await startArchive(producer)).json() as { id: string };
+  expect((await cancel(producer, last)).status).toBe(200);
+  expect((await startArchive(producer)).status).toBe(429);
+});
+
+test('regression: cancelling during bucket completion releases the upload without registering a missing file', async () => {
+  const { id } = await (await startArchive(owner)).json() as { id: string };
+  const key = `logic/${id}.logicx.zip`;
+  assembled.add(key);
+  onFinish = async () => {
+    expect((await cancel(owner, id)).status).toBe(200);
+  };
+  try {
+    expect((await complete(owner, id)).status).toBe(404);
+    expect(assembled.has(key)).toBe(false);
+    expect((await call(`/files/${id}/download-url`, { headers: owner.headers })).status).toBe(404);
+  } finally {
+    onFinish = undefined;
+  }
 });

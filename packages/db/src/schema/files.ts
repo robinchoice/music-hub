@@ -1,4 +1,4 @@
-import { pgTable, uuid, varchar, text, bigint, boolean, real, jsonb, timestamp, index, uniqueIndex, check } from 'drizzle-orm/pg-core';
+import { pgTable, integer, uuid, varchar, text, bigint, boolean, real, jsonb, timestamp, index, uniqueIndex, check } from 'drizzle-orm/pg-core';
 import type { Measurements } from '@music-hub/shared';
 import { sql } from 'drizzle-orm';
 import { users } from './users.js';
@@ -46,11 +46,13 @@ export const logicUploads = pgTable('logic_uploads', {
   trackId: uuid('track_id').notNull(),
   fileName: varchar('file_name', { length: 255 }).notNull(),
   fileSize: bigint('file_size', { mode: 'number' }).notNull(),
+  partSize: integer('part_size').default(64 * 1024 ** 2).notNull(),
   multipartId: text('multipart_id'),
   completedDigest: text('completed_digest'),
   expiresAt: timestamp('expires_at').notNull(),
 }, (t) => [
   index().on(t.userId),
   index().on(t.expiresAt),
+  check('logic_part_size', sql`${t.partSize} IN (33554432, 67108864)`),
   check('logic_upload_size', sql`${t.fileSize} > 524288000 AND ${t.fileSize} <= 8589934592`),
 ]);

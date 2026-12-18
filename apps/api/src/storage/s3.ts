@@ -6,6 +6,7 @@ import {
   CompleteMultipartUploadCommand,
   AbortMultipartUploadCommand,
   ListMultipartUploadsCommand,
+  ListPartsCommand,
   GetObjectCommand,
   HeadObjectCommand,
   DeleteObjectCommand,
@@ -144,10 +145,10 @@ export async function beginMultipart(key: string) {
   return result.UploadId;
 }
 
-export function partUrl(key: string, uploadId: string, partNumber: number, size: number) {
+export function partUrl(key: string, uploadId: string, partNumber: number, size: number, expiresIn: number) {
   return getSignedUrl(s3, new UploadPartCommand({
     Bucket: bucket, Key: key, UploadId: uploadId, PartNumber: partNumber, ContentLength: size,
-  }), { expiresIn: 600, signableHeaders: new Set(['content-length']) });
+  }), { expiresIn, signableHeaders: new Set(['content-length']) });
 }
 
 export async function finishMultipart(key: string, uploadId: string, parts: { partNumber: number; etag: string }[], signal: AbortSignal) {
@@ -175,4 +176,23 @@ export async function discardMultipart(key: string, uploadId: string | null) {
   }
   // S3 may already have completed the upload without a corresponding database commit.
   await deleteObject(key);
+}
+
+// Sync sends each part straight to the bucket. At most 256 entries fit in one S3 page.
+export async function finishArchive(key: string, uploadId: string, size: number, partSize: number) {
+  const signal = AbortSignal.timeout(45_000);
+  try {
+    const { Parts } = await s3.send(new ListPartsCommand({ Bucket: bucket, Key: key, UploadId: uploadId }), { abortSignal: signal });
+    if (Parts?.length !== Math.ceil(size / partSize)) return false;
+    const parts: { partNumber: number; etag: string }[] = [];
+    for (const [i, part] of Parts.entries()) {
+      if (part.PartNumber !== i + 1 || part.Size !== Math.min(partSize, size - i * partSize) || !part.ETag) return false;
+      parts.push({ partNumber: part.PartNumber, etag: part.ETag });
+    }
+    await finishMultipart(key, uploadId, parts, signal);
+  } catch (error) {
+    if (error instanceof Error && error.name === 'InvalidPart') return false;
+    if (!(error instanceof Error && error.name === 'NoSuchUpload')) throw error;
+  }
+  return await getObjectSize(key, signal) === size;
 }

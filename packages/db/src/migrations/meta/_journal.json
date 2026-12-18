@@ -407,6 +407,13 @@
       "when": 1797613325843,
       "tag": "0057_logic_uploads",
       "breakpoints": true
+    },
+    {
+      "idx": 58,
+      "version": "7",
+      "when": 1797615760169,
+      "tag": "0058_logic_part_size",
+      "breakpoints": true
     }
   ]
 }

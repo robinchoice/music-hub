@@ -4,7 +4,7 @@ import { z } from 'zod';
 import { and, desc, eq, isNull } from 'drizzle-orm';
 import { MAX_FILE_SIZE, createProjectFileSchema, requestFileUploadUrlSchema, updateProjectFileSchema } from '@music-hub/shared';
 import { projectFiles, stemMixJobs, stems, tracks, users, type Database } from '@music-hub/db';
-import { logicRoutes } from './logic.js';
+import { archiveRoutes, logicRoutes } from './logic.js';
 import { requireAuth } from '../middleware/auth.js';
 import { createDownloadUrl, createUploadUrl, getObjectSize } from '../storage/s3.js';
 import { fits, lockStorage, storageFull, storageOf, takeUploadVolume, uploadVolumeExceeded } from '../lib/storage.js';
@@ -42,6 +42,7 @@ const mayChange = (a: NonNullable<Awaited<ReturnType<typeof fileAccess>>>, userI
 export const fileRoutes = new Hono<AppEnv>()
   .use('*', requireAuth)
   .route('/', logicRoutes)
+  .route('/archives', archiveRoutes)
 
   .get('/project/:projectId', async (c) => {
     const db = c.get('db');

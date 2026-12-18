@@ -1,20 +1,21 @@
-import { and, eq, lte, sql } from 'drizzle-orm';
+import { and, eq, isNull, lte, sql } from 'drizzle-orm';
 import { logicUploads, type Database } from '@music-hub/db';
 import { discardMultipart } from '../storage/s3.js';
 
 export const logicKey = (id: string) => `logic/${id}.logicx.zip`;
 
-// Abort, expiration and registration serialize on the same row. Keep the row on S3 failure for the worker.
-export async function discardLogic(db: Database, id: string, owner?: { userId: string; projectId: string }) {
-  await db.transaction(async (tx) => {
-    const [upload] = await tx.select().from(logicUploads).where(and(
-      eq(logicUploads.id, id),
-      owner ? and(eq(logicUploads.userId, owner.userId), eq(logicUploads.projectId, owner.projectId)) : lte(logicUploads.expiresAt, sql`now()`),
-    )).for('update');
-    if (!upload || (owner && upload.completedDigest)) return;
-    if (!upload.completedDigest) await discardMultipart(logicKey(id), upload.multipartId);
-    await tx.delete(logicUploads).where(eq(logicUploads.id, id));
-  });
+// Expire before touching S3. This update competes with the registration lock.
+// A failed cleanup stays visible to the worker, even after the account is gone.
+export async function discardLogic(db: Database, id: string, owner?: { userId: string; projectId?: string; partSize: number }) {
+  const [upload] = await db.update(logicUploads).set({ expiresAt: new Date(0) }).where(and(
+    eq(logicUploads.id, id),
+    owner ? and(eq(logicUploads.userId, owner.userId), eq(logicUploads.partSize, owner.partSize), isNull(logicUploads.completedDigest),
+      owner.projectId ? eq(logicUploads.projectId, owner.projectId) : undefined) : lte(logicUploads.expiresAt, sql`now()`),
+  )).returning();
+  if (!upload) return false;
+  if (!upload.completedDigest) await discardMultipart(logicKey(id), upload.multipartId);
+  await db.delete(logicUploads).where(eq(logicUploads.id, id));
+  return true;
 }
 
 export async function expireLogicUploads(db: Database) {
