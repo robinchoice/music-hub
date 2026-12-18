@@ -1,6 +1,11 @@
 import {
   S3Client,
   PutObjectCommand,
+  CreateMultipartUploadCommand,
+  UploadPartCommand,
+  CompleteMultipartUploadCommand,
+  AbortMultipartUploadCommand,
+  ListMultipartUploadsCommand,
   GetObjectCommand,
   HeadObjectCommand,
   DeleteObjectCommand,
@@ -85,10 +90,10 @@ export async function putObjectFile(key: string, path: string, contentType: stri
 }
 
 // Size of a stored object, or null if there is none.
-export async function getObjectSize(key: string): Promise<number | null> {
+export async function getObjectSize(key: string, signal?: AbortSignal): Promise<number | null> {
   const command = new HeadObjectCommand({ Bucket: bucket, Key: key });
   try {
-    const head = await s3.send(command);
+    const head = await s3.send(command, signal ? { abortSignal: signal } : {});
     return head.ContentLength ?? null;
   } catch (err) {
     if ((err as { $metadata?: { httpStatusCode?: number } }).$metadata?.httpStatusCode === 404) return null;
@@ -107,6 +112,7 @@ export async function allowBrowserAccess(origins: string[]): Promise<void> {
           AllowedOrigins: origins,
           AllowedMethods: ['GET', 'HEAD', 'PUT'],
           AllowedHeaders: ['*'],
+          ExposeHeaders: ['ETag'],
         },
       ],
     },
@@ -130,4 +136,43 @@ export async function deleteObject(key: string): Promise<void> {
     Key: key,
   });
   await s3.send(command);
+}
+
+export async function beginMultipart(key: string) {
+  const result = await s3.send(new CreateMultipartUploadCommand({ Bucket: bucket, Key: key, ContentType: 'application/zip' }), { abortSignal: AbortSignal.timeout(30_000) });
+  if (!result.UploadId) throw new Error('Missing multipart ID');
+  return result.UploadId;
+}
+
+export function partUrl(key: string, uploadId: string, partNumber: number, size: number) {
+  return getSignedUrl(s3, new UploadPartCommand({
+    Bucket: bucket, Key: key, UploadId: uploadId, PartNumber: partNumber, ContentLength: size,
+  }), { expiresIn: 600, signableHeaders: new Set(['content-length']) });
+}
+
+export async function finishMultipart(key: string, uploadId: string, parts: { partNumber: number; etag: string }[], signal: AbortSignal) {
+  try {
+    await s3.send(new CompleteMultipartUploadCommand({
+      Bucket: bucket, Key: key, UploadId: uploadId,
+      MultipartUpload: { Parts: parts.map(({ partNumber, etag }) => ({ PartNumber: partNumber, ETag: etag })) },
+    }), { abortSignal: signal });
+  } catch (error) {
+    // A previous request may have finished in S3 before the database transaction committed.
+    if (!(error instanceof Error && error.name === 'NoSuchUpload')) throw error;
+  }
+}
+
+export async function discardMultipart(key: string, uploadId: string | null) {
+  // A crash between CreateMultipartUpload and saving the ID leaves only the unique key.
+  const ids = uploadId ? [uploadId] : (await s3.send(new ListMultipartUploadsCommand({ Bucket: bucket, Prefix: key })))
+    .Uploads?.flatMap((u) => u.Key === key && u.UploadId ? [u.UploadId] : []) ?? [];
+  for (const id of ids) {
+    try {
+      await s3.send(new AbortMultipartUploadCommand({ Bucket: bucket, Key: key, UploadId: id }));
+    } catch (error) {
+      if (!(error instanceof Error && error.name === 'NoSuchUpload')) throw error;
+    }
+  }
+  // S3 may already have completed the upload without a corresponding database commit.
+  await deleteObject(key);
 }

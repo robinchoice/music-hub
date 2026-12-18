@@ -1,12 +1,13 @@
 import { afterAll, beforeAll, expect, mock, test } from 'bun:test';
 import { Hono } from 'hono';
 import { eq, inArray, like } from 'drizzle-orm';
-import { createDb, migrateDb, projectFiles, projectMembers, projects, sessions, stemMixJobs, stemRevisions, stems, tracks, users, versions } from '@music-hub/db';
+import { createDb, logicUploads, rateLimits, migrateDb, projectFiles, projectMembers, projects, sessions, stemMixJobs, stemRevisions, stems, tracks, users, versions } from '@music-hub/db';
 import { generateToken, hashToken } from './middleware/auth.js';
 import { fileRoutes } from './routes/files.js';
 import { stemRoutes } from './routes/stems.js';
 import { trashRoutes } from './routes/trash.js';
 import { versionRoutes } from './routes/versions.js';
+import { expireLogicUploads } from './lib/logic.js';
 import { storageOf, storageSummary } from './lib/storage.js';
 import { keysInUse } from './lib/files.js';
 import type { AppEnv } from './types.js';
@@ -47,13 +48,19 @@ const uploadKey = async (p: Person, fileName: string, mimeType = 'audio/wav', pr
 const register = (p: Person, fileKey: string, originalFileName: string, mimeType = 'audio/wav') =>
   call(`/files/project/${projectId}`, { method: 'POST', body: { fileKey, originalFileName, mimeType }, headers: p.headers });
 
+const finished: unknown[] = [];
+const discarded: string[] = [];
 beforeAll(async () => {
   await migrateDb(process.env.DATABASE_URL!);
   mock.module('./storage/s3.js', () => ({
     ...storage,
     createUploadUrl: async (key: string) => `https://bucket.test/${key}?upload`,
     createDownloadUrl: async (key: string, _expiresIn?: number, downloadName?: string) => `https://bucket.test/${key}${downloadName ? '?download' : ''}`,
-    getObjectSize: async () => 100,
+    getObjectSize: async (key: string) => key.startsWith('logic/') || key.endsWith('oversize.zip') ? archive().fileSize : 100,
+    beginMultipart: async () => 'opaque-s3-id',
+    partUrl: async (_key: string, _id: string, n: number, size: number) => `https://bucket.test/${n}/${size}`,
+    finishMultipart: async (...args: unknown[]) => { finished.push(args.slice(0, 3)); },
+    discardMultipart: async (key: string) => { discarded.push(key); },
   }));
   [owner, producer, viewer] = await Promise.all([user('Robin'), user('Kai'), user('Lea')]);
   const [project] = await db.insert(projects).values({ name: 'Werbespot', createdById: owner.id }).returning();
@@ -72,6 +79,7 @@ beforeAll(async () => {
 
 afterAll(async () => {
   mock.module('./storage/s3.js', () => storage);
+  await db.delete(logicUploads).where(inArray(logicUploads.userId, userIds));
   await db.delete(projects).where(inArray(projects.createdById, userIds));
   await db.delete(users).where(like(users.email, `%${run}%`));
   await db.$client.end();
@@ -249,4 +257,84 @@ test('keysInUse finds a key in every column that holds one, also beyond a batch 
   expect([...found].sort()).toEqual([...used].sort());
   expect(await keysInUse(db, [])).toEqual(new Set());
   await db.update(users).set({ studioLogoKey: null }).where(eq(users.id, owner.id));
+});
+
+const logic = (action: string, body: unknown, p = producer, project = projectId) =>
+  call(`/files/project/${project}/logic/${action}`, { method: 'POST', headers: p.headers, body });
+const MiB = 1024 ** 2;
+const archive = (fileSize = 512 * MiB + 1) => ({ fileSize, trackId, fileName: 'Roller.logicx.zip' });
+const manifest = (uploadId: string) => ({
+  uploadId, parts: Array.from({ length: 9 }, (_, i) => ({ partNumber: i + 1, etag: `"part-${i}"` })),
+});
+const begin = async (size?: number) => {
+  const response = await logic('start', archive(size));
+  expect(response.status).toBe(200);
+  const result = await response.json() as { uploadId: string; partSize: number };
+  expect(result.partSize).toBe(64 * MiB);
+  return result.uploadId;
+};
+
+test('Logic multipart binds the archive, exact part sizes, project and uploader until a single registration', async () => {
+  const max = 8 * 1024 ** 3;
+  for (const body of [archive(500 * MiB), archive(max + 1), ...['mix.wav', 'mix.zip', '../mix.logicx.zip'].map(fileName => ({ ...archive(), fileName }))]) {
+    expect((await logic('start', body)).status).toBe(400);
+  }
+  expect((await logic('start', archive(), viewer)).status).toBe(403);
+  expect((await logic('start', archive(), owner, otherProjectId)).status).toBe(403);
+  const large = await begin(max);
+  expect((await logic('part', { uploadId: large, partNumber: 128 })).status).toBe(200);
+  expect((await logic('part', { uploadId: large, partNumber: 129 })).status).toBe(400);
+  await logic('abort', { uploadId: large });
+  const uploadId = await begin();
+  const part = { uploadId, partNumber: 1 };
+  expect((await logic('part', part, owner)).status).toBe(404);
+  expect((await logic('part', part, producer, otherProjectId)).status).toBe(404);
+  await logic('abort', { uploadId }, owner);
+  expect(await (await logic('part', part)).json()).toEqual({ uploadUrl: 'https://bucket.test/1/67108864' });
+  expect(await (await logic('part', { uploadId, partNumber: 9 })).json()).toEqual({ uploadUrl: 'https://bucket.test/9/1' });
+  expect((await logic('part', { uploadId, partNumber: 10 })).status).toBe(400);
+  const key = `logic/${uploadId}.logicx.zip`;
+  expect((await register(producer, key, 'Roller.logicx.zip')).status).toBe(403);
+  const body = manifest(uploadId);
+  expect((await logic('complete', body, owner)).status).toBe(404);
+  expect((await logic('complete', { uploadId, parts: body.parts.slice(1) })).status).toBe(400);
+  expect((await logic('complete', { uploadId, parts: body.parts.map(() => body.parts[0]) })).status).toBe(400);
+  const before = await storageOf(db, producer.id);
+  const results = await Promise.all([logic('complete', body), logic('complete', body)]);
+  expect(results.map(r => r.status)).toEqual([200, 200]);
+  expect(finished).toEqual([[key, 'opaque-s3-id', body.parts]]);
+  expect((await logic('part', part)).status).toBe(404);
+  body.parts[0].etag = 'changed';
+  expect((await logic('complete', body)).status).toBe(409);
+  await logic('abort', { uploadId });
+  expect(discarded).toEqual([`logic/${large}.logicx.zip`]);
+  expect((await storageOf(db, producer.id)).used).toBe(before.used + archive().fileSize);
+  const files = await db.select().from(projectFiles).where(eq(projectFiles.fileKey, key));
+  expect(files).toHaveLength(1);
+  expect(files[0]).toMatchObject({ projectId, trackId, createdById: producer.id, mimeType: 'application/zip', originalFileName: archive().fileName });
+});
+
+test('Logic checks quota, rights, actual bytes, expiry and simultaneous starts', async () => {
+  const starts = await Promise.all([1, 2, 3].map(() => logic('start', archive())));
+  expect(starts.map(r => r.status).sort()).toEqual([200, 200, 429]);
+  const [a, b] = await Promise.all(starts.filter(r => r.ok).map(r => r.json() as Promise<{ uploadId: string }>));
+  await db.update(projects).set({ isArchived: true }).where(eq(projects.id, projectId));
+  expect((await logic('part', { uploadId: a.uploadId, partNumber: 1 })).status).toBe(403);
+  expect((await logic('complete', manifest(a.uploadId))).status).toBe(403);
+  expect((await logic('abort', { uploadId: a.uploadId })).status).toBe(200);
+  await db.update(projects).set({ isArchived: false }).where(eq(projects.id, projectId));
+  await db.update(users).set({ storageLimit: 1 }).where(eq(users.id, producer.id));
+  expect((await logic('start', archive())).status).toBe(413);
+  expect((await logic('complete', manifest(b.uploadId))).status).toBe(413);
+  await db.update(users).set({ storageLimit: null }).where(eq(users.id, producer.id));
+  await db.update(logicUploads).set({ expiresAt: new Date(0) }).where(eq(logicUploads.id, b.uploadId));
+  expect((await logic('complete', manifest(b.uploadId))).status).toBe(404);
+  await expireLogicUploads(db);
+  expect(discarded).toContain(`logic/${b.uploadId}.logicx.zip`);
+  const wrong = await begin(512 * MiB + 2);
+  expect((await logic('complete', manifest(wrong))).status).toBe(409);
+  await logic('abort', { uploadId: wrong });
+  expect((await register(producer, `projects/${projectId}/uploads/${crypto.randomUUID()}/file/oversize.zip`, 'oversize.zip')).status).toBe(413);
+  await db.update(rateLimits).set({ count: 20 * 1024 ** 3 }).where(eq(rateLimits.key, `upload-volume:${producer.id}`));
+  expect((await logic('start', archive())).status).toBe(429);
 });

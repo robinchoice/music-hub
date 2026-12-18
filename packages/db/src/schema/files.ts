@@ -37,3 +37,20 @@ export const projectFiles = pgTable('project_files', {
   uniqueIndex('project_files_one_reference').on(t.projectId).where(sql`${t.reference}`),
   check('project_file_size_nonnegative', sql`${t.fileSize} >= 0`),
 ]);
+
+// Cleanup must still know the bucket key and upload ID after a project, track or account is gone.
+export const logicUploads = pgTable('logic_uploads', {
+  id: uuid('id').defaultRandom().primaryKey(),
+  userId: uuid('user_id').notNull(),
+  projectId: uuid('project_id').notNull(),
+  trackId: uuid('track_id').notNull(),
+  fileName: varchar('file_name', { length: 255 }).notNull(),
+  fileSize: bigint('file_size', { mode: 'number' }).notNull(),
+  multipartId: text('multipart_id'),
+  completedDigest: text('completed_digest'),
+  expiresAt: timestamp('expires_at').notNull(),
+}, (t) => [
+  index().on(t.userId),
+  index().on(t.expiresAt),
+  check('logic_upload_size', sql`${t.fileSize} > 524288000 AND ${t.fileSize} <= 8589934592`),
+]);

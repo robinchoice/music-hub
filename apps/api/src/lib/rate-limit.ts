@@ -10,7 +10,7 @@ export function rateLimit(name: string, limit: number, windowMs: number) {
 
   return {
     // Counts `amount` hits for `key`; false once it goes over the limit.
-    async hit(db: Database, key: string, amount = 1) {
+    async hit(db: Pick<Database, 'insert' | 'update' | 'delete'>, key: string, amount = 1) {
       if (Date.now() >= nextSweep) {
         nextSweep = Date.now() + windowMs;
         await db.delete(rateLimits).where(lt(rateLimits.resetAt, sql`now()`));
@@ -31,7 +31,7 @@ export function rateLimit(name: string, limit: number, windowMs: number) {
       return row!.count <= limit;
     },
     // Takes hits back, e.g. once a counted attempt turned out to be valid.
-    async undo(db: Database, key: string, amount = 1) {
+    async undo(db: Pick<Database, 'insert' | 'update' | 'delete'>, key: string, amount = 1) {
       await db
         .update(rateLimits)
         .set({ count: sql`greatest(0, ${rateLimits.count} - ${amount})` })

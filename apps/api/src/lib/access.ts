@@ -10,13 +10,14 @@ import { liveTrack, liveVersion } from './trash.js';
 // The user's membership in the project, undefined if they are no member. An archived project is
 // read-only: the membership stays (reading, managing, restoring the project), the rights to upload,
 // comment and approve rest until it is restored.
-export async function membershipOf(db: Pick<Database, 'select'>, projectId: string, userId: string) {
-  const [row] = await db
+export async function membershipOf(db: Pick<Database, 'select'>, projectId: string, userId: string, lock = false) {
+  const query = db
     .select({ membership: projectMembers, archived: projects.isArchived })
     .from(projectMembers)
     .innerJoin(projects, eq(projects.id, projectMembers.projectId))
     .where(and(eq(projectMembers.projectId, projectId), eq(projectMembers.userId, userId)))
     .limit(1);
+  const [row] = await (lock ? query.for('share') : query);
   if (!row) return undefined;
   return row.archived ? { ...row.membership, canUpload: false, canComment: false, canApprove: false } : row.membership;
 }

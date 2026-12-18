@@ -4,6 +4,7 @@ import { setTimeout as sleep } from 'node:timers/promises';
 import { captureException } from './monitoring';
 import { createDb, migrateDb } from '@music-hub/db';
 import { purgeTrash } from './lib/trash.js';
+import { expireLogicUploads } from './lib/logic.js';
 import { sweepAbandonedUploads } from './lib/upload-sweep.js';
 import { deleteStaleScans, processNextImportItem } from './lib/imports.js';
 import { analyzeNextVersion, measureNextReference, measureNextVersion, processVersion } from './services/audio-processor.js';
@@ -41,6 +42,7 @@ let purging: Promise<unknown> = Promise.resolve();
         captureException(err);
       })
       // Uploads nobody registered, with the same rhythm: a second run finds nothing left
+      .then(() => expireLogicUploads(db))
       .then(() => sweepAbandonedUploads(db))
       .catch((err) => {
         console.error('[Uploads] Sweep failed:', err);
