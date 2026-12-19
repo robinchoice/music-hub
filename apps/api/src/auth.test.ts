@@ -1,4 +1,5 @@
-import { afterAll, beforeAll, expect, test } from 'bun:test';
+import { afterAll, beforeAll, expect, spyOn, test } from 'bun:test';
+import * as mail from './services/email.js';
 import { Hono } from 'hono';
 import { eq, inArray } from 'drizzle-orm';
 import { createDb, magicLinks, migrateDb, sessions, users } from '@music-hub/db';
@@ -92,7 +93,6 @@ async function codeLink(email: string, code = '123456', expiresAt = new Date(Dat
 test('requesting a login mail stores a hashed code', async () => {
   const email = freshEmail();
   await db.insert(users).values({ email, name: 'Lena' });
-  const { spyOn } = await import('bun:test');
   // Local dev has no SMTP; capture the mail log without printing a login token.
   const log = spyOn(console, 'log').mockImplementation(() => {});
   try {
@@ -102,6 +102,32 @@ test('requesting a login mail stores a hashed code', async () => {
     expect(link.codeAttempts).toBe(0);
   } finally { log.mockRestore(); }
 });
+
+test('regression: a slow SMTP greeting does not lose the login mail or create a second code', async () => {
+  const email = freshEmail();
+  await db.insert(users).values({ email, name: 'Lena' });
+  const send = spyOn(mail, 'sendMagicLinkEmail')
+    .mockRejectedValueOnce({ code: 'ETIMEDOUT', timeoutType: 'GREETING_TIMEOUT' })
+    .mockResolvedValue(undefined);
+  try {
+    expect((await post('/magic-link', { email })).status).toBe(200);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[1]).toEqual(send.mock.calls[0]);
+    expect(await db.select().from(magicLinks).where(eq(magicLinks.email, email))).toHaveLength(1);
+  } finally { send.mockRestore(); }
+});
+
+for (const [timeoutType, attempts] of [['CONNECT_TIMEOUT', 2], ['SOCKET_TIMEOUT', 1]] as const) {
+  test(`regression: login mail stops after ${attempts} attempt(s) on ${timeoutType}`, async () => {
+    const email = freshEmail();
+    await db.insert(users).values({ email, name: 'Lena' });
+    const send = spyOn(mail, 'sendMagicLinkEmail').mockRejectedValue({ code: 'ETIMEDOUT', timeoutType });
+    try {
+      expect((await post('/magic-link', { email })).status).toBe(503);
+      expect(send).toHaveBeenCalledTimes(attempts);
+    } finally { send.mockRestore(); }
+  });
+}
 
 test('a code issues only an httpOnly cookie and consumes the matching link, including consent', async () => {
   const email = freshEmail();

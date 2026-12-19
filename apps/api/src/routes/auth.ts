@@ -1,6 +1,7 @@
 import type { Database } from '@music-hub/db';
 import { Hono, type Context } from 'hono';
 import { zValidator } from '@hono/zod-validator';
+import { z } from 'zod';
 import { deleteCookie, getCookie } from 'hono/cookie';
 import { and, eq, inArray, isNull, isNotNull, gt, lt, sql } from 'drizzle-orm';
 import {
@@ -31,6 +32,7 @@ import { locale, statedLocale, t } from '../lib/i18n.js';
 import { createAccount, findUserByEmail, registrationOpen } from '../lib/users.js';
 import { mayJoinBeyondLimit, referrerOf } from '../lib/referrals.js';
 import { clientIp, rateLimit, tooManyRequests } from '../lib/rate-limit.js';
+import { captureException } from '../monitoring.js';
 import { sendMagicLinkEmail, sendRegistrationEmail } from '../services/email.js';
 import type { AppEnv } from '../types.js';
 
@@ -44,6 +46,10 @@ const mailsPerIp = rateLimit('mails-per-ip', 20, 60 * MINUTE);
 const linkChecksPerIp = rateLimit('link-checks-per-ip', 60, 15 * MINUTE);
 const codeChecksPerIp = rateLimit('code-checks-per-ip', 30, 15 * MINUTE);
 
+const smtpTimeout = z.object({
+  code: z.literal('ETIMEDOUT'),
+  timeoutType: z.enum(['CONNECT_TIMEOUT', 'GREETING_TIMEOUT', 'UPGRADE_TIMEOUT', 'SOCKET_TIMEOUT']),
+});
 
 // The user as every auth route returns it
 const userColumns = {
@@ -212,7 +218,21 @@ export const authRoutes = new Hono<AppEnv>()
       referralCode: referrer?.referralCode ?? null,
     });
 
-    await sendMagicLinkEmail(email, token, safeNextPath(next), updates ?? false, code, locale(c));
+    for (let attempt = 1; attempt <= 2; attempt++) {
+      try {
+        await sendMagicLinkEmail(email, token, safeNextPath(next), updates ?? false, code, locale(c));
+        break;
+      } catch (err) {
+        const timeout = smtpTimeout.safeParse(err).data;
+        if (!timeout) throw err;
+        // A socket timeout can happen after the server accepted the mail.
+        if (attempt === 1 && timeout.timeoutType !== 'SOCKET_TIMEOUT') continue;
+        const failure = new Error(`[Magic link] SMTP ${timeout.timeoutType}`);
+        console.error(failure.message);
+        captureException(failure);
+        return c.json({ error: t(c).errors.loginMailTimeout }, 503);
+      }
+    }
 
     return c.json({ message: 'Magic link sent' });
   })

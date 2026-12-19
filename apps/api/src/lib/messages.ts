@@ -7,6 +7,7 @@ const de = {
   errors: {
     zipTooLarge: 'Zu groß für ein ZIP — bitte die Spuren einzeln laden',
     testMailFailed: 'Die Testmail ging nicht raus.',
+    loginMailTimeout: 'Der Mailserver antwortet zu langsam. Prüfe deinen Posteingang. Falls keine Mail ankommt, fordere den Link in einer Minute erneut an.',
     wrongPassword: 'Passwort falsch',
     emailTaken: 'E-Mail bereits vergeben — melde dich per Magic Link an',
     wrongLogin: 'E-Mail oder Passwort falsch',
@@ -169,6 +170,7 @@ const en: typeof de = {
   errors: {
     zipTooLarge: 'Too large for a ZIP — please download the stems one by one',
     testMailFailed: 'The test mail did not go out.',
+    loginMailTimeout: 'The mail server is slow to respond. Check your inbox. If no email arrives, request a new link in a minute.',
     wrongPassword: 'Wrong password',
     emailTaken: 'This email is already taken — log in with a magic link',
     wrongLogin: 'Wrong email or password',
