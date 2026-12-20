@@ -21,6 +21,7 @@
   let busy = $state('');
   let confirming = $state(false);
   let previewKey = $state(0);
+  let revision = 0;
   let poll: ReturnType<typeof setInterval> | undefined;
 
   const selected = $derived(list.find((update) => update.id === selectedId));
@@ -40,7 +41,9 @@
   const total = (update: UpdateSummary) => update.sent + update.failed + update.pending;
 
   async function load() {
+    const current = ++revision;
     const res = await api.get<{ updates: UpdateSummary[]; subscribers: number }>('/updates');
+    if (current !== revision) return;
     list = res.updates;
     subscribers = res.subscribers;
     if (!selected && list[0]) select(list[0]);
@@ -53,7 +56,7 @@
   }
 
   async function refresh() {
-    await load().catch(() => {});
+    if (!busy) await load().catch(() => {});
   }
 
   function select(update: UpdateSummary) {
@@ -65,6 +68,8 @@
   }
 
   async function run(name: string, action: () => Promise<void>) {
+    if (busy) return;
+    revision++;
     busy = name;
     try {
       await action();
@@ -122,14 +127,17 @@
   function pickImage(e: Event) {
     const file = (e.currentTarget as HTMLInputElement).files?.[0];
     if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      image = String(reader.result).split(',')[1];
-    };
-    reader.readAsDataURL(file);
+    void run('image', async () => {
+      const reader = new FileReader();
+      await new Promise((resolve) => {
+        reader.onloadend = resolve;
+        reader.readAsDataURL(file);
+      });
+      if (typeof reader.result === 'string') image = reader.result.split(',')[1];
+    });
   }
 
-  onMount(refresh);
+  onMount(() => run('load', load));
   onDestroy(() => clearInterval(poll));
 </script>
 
@@ -140,14 +148,14 @@
     Mails zu neuen Funktionen an alle mit Opt-in, gerade {subscribers === 1 ? '1 Person' : `${subscribers} Personen`}.
     Agenten legen Entwürfe als Datei in <code>updates/</code> an, senden kannst nur du.
   </p>
-  <div class="layout">
+  <fieldset class="layout" disabled={!!busy} aria-label="Updates">
     <nav>
       <Button onclick={create} loading={busy === 'create'}>Neues Update</Button>
       {#each [['Entwürfe', drafts], ['Versendet', sent]] as const as [heading, items] (heading)}
         {#if items.length}
           <h3>{heading}</h3>
           {#each items as update (update.id)}
-            <button type="button" class="item" class:on={update.id === selectedId} disabled={!!busy} onclick={() => select(update)}>
+            <button type="button" class="item" class:on={update.id === selectedId} onclick={() => select(update)}>
               <strong>{update.content.title || 'Ohne Titel'}</strong>
               <small>{update.sentAt ? date(update.sentAt) : update.slug ? `aus updates/${update.slug}.md` : date(update.createdAt)}</small>
             </button>
@@ -223,7 +231,7 @@
         {/key}
       </section>
     {/if}
-  </div>
+  </fieldset>
 </div>
 
 <style>
@@ -240,6 +248,10 @@
     margin: 0 0 var(--space-5);
   }
   .layout {
+    border: 0;
+    margin: 0;
+    padding: 0;
+    min-width: 0;
     display: grid;
     grid-template-columns: 240px minmax(0, 1fr);
     gap: var(--space-6);

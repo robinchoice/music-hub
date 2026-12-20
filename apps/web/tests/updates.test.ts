@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, type Route, test } from '@playwright/test';
 import { logIn, mailTokenOf, removeUser, updatesOf } from './session.js';
 
 const users: string[] = [];
@@ -72,4 +72,53 @@ test('the admin page stays closed to everyone else', async ({ page, context, bas
   expect((await page.request.get('/api/v1/updates')).status()).toBe(403);
   await page.goto('/admin/updates');
   await expect(page).toHaveURL(/\/dashboard$/);
+});
+
+test('regression: saving a draft blocks other update actions', async ({ page, context, baseURL }, testInfo) => {
+  users.push(await logIn(context, baseURL!, 'Admin', `e2e-admin-${testInfo.project.name}@example.com`));
+  await page.goto('/admin/updates');
+  const create = page.getByRole('button', { name: 'Neues Update' });
+  await create.click();
+  const pending = Promise.withResolvers<Route>();
+  await page.route('**/api/v1/updates/*', (route) =>
+    route.request().method() === 'PUT' ? pending.resolve(route) : route.continue(),
+  );
+  await page.getByRole('button', { name: 'Speichern' }).click();
+  const request = await pending.promise;
+  const remove = page.getByRole('button', { name: 'Entwurf löschen' });
+  await expect(page.getByLabel('Titel')).toBeDisabled();
+  await expect(page.getByRole('tab', { name: 'English' })).toBeDisabled();
+  await expect(page.getByLabel('Bild wählen')).toBeDisabled();
+  await expect(page.getByRole('button', { name: 'Testmail an mich' })).toBeDisabled();
+  await expect(remove).toBeDisabled();
+  await expect(create).toBeDisabled();
+  await request.continue();
+  await expect(page.getByText('Gespeichert')).toBeVisible();
+  await expect(create).toBeEnabled();
+  await remove.click();
+});
+
+test('regression: a pending image read allows switching drafts or saving without the image', async ({ page, context, baseURL }, testInfo) => {
+  users.push(await logIn(context, baseURL!, 'Admin', `e2e-admin-${testInfo.project.name}@example.com`));
+  await page.goto('/admin/updates');
+  const create = page.getByRole('button', { name: 'Neues Update' });
+  await create.click();
+  const save = page.getByRole('button', { name: 'Speichern' });
+  await page.evaluate(() => {
+    const read = FileReader.prototype.readAsDataURL;
+    FileReader.prototype.readAsDataURL = function (file) {
+      window.addEventListener('read-image', () => read.call(this, file), { once: true });
+    };
+  });
+  await page.getByLabel('Bild wählen').setInputFiles({
+    name: 'pixel.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', 'base64'),
+  });
+  await expect(create).toBeDisabled();
+  await expect(save).toBeDisabled();
+  await page.evaluate(() => window.dispatchEvent(new Event('read-image')));
+  await expect(page.getByRole('button', { name: 'Bild entfernen' })).toBeVisible();
+  await expect(save).toBeEnabled();
+  await page.getByRole('button', { name: 'Entwurf löschen' }).click();
 });
