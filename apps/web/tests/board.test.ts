@@ -44,7 +44,9 @@ test('the board shows every project by stage and moves tracks by picker, button 
 
   // The picker offers the stages only, the old status disappears with its last track
   await expect(card(page, 'Heute Kind sein').locator('select option:not([disabled])')).toHaveText(['Demo', 'Recording', 'Mix', 'Master', 'Final', 'Veröffentlicht']);
+  done = saved(page);
   await card(page, 'Heute Kind sein').locator('select').selectOption('recording');
+  await done;
   await expect(column(page, 'in_progress')).toHaveCount(0);
 
   // One step on: the button on phones, dragging with a mouse
