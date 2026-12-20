@@ -40,7 +40,7 @@ export const passkeys = pgTable('passkeys', {
   backedUp: boolean('backed_up').notNull(),
   lastUsedAt: timestamp('last_used_at'),
   createdAt: timestamp('created_at').defaultNow().notNull(),
-});
+}, (t) => [index().on(t.userId)]);
 
 export const passkeyChallenges = pgTable('passkey_challenges', {
   challenge: varchar('challenge', { length: 100 }).primaryKey(),

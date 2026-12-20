@@ -1,5 +1,5 @@
 import { sql } from 'drizzle-orm';
-import { pgTable, uuid, varchar, jsonb, integer, timestamp, unique, customType, check } from 'drizzle-orm/pg-core';
+import { pgTable, uuid, varchar, jsonb, integer, timestamp, unique, customType, check, index } from 'drizzle-orm/pg-core';
 import type { UpdateContent } from '@music-hub/shared';
 import { users } from './users.js';
 
@@ -37,6 +37,8 @@ export const updateDeliveries = pgTable(
   },
   (table) => [
     unique().on(table.updateId, table.userId),
+    index().on(table.attemptedAt),
+    index('update_deliveries_pending_index').on(table.createdAt).where(sql`${table.status} = 'pending'`),
     check('update_deliveries_status', sql`${table.status} in ('pending', 'sent', 'failed', 'skipped')`),
     check('update_deliveries_attempts', sql`${table.attempts} >= 0`),
   ],

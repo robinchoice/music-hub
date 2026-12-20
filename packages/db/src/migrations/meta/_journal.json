@@ -414,6 +414,13 @@
       "when": 1797615760169,
       "tag": "0058_logic_part_size",
       "breakpoints": true
+    },
+    {
+      "idx": 59,
+      "version": "7",
+      "when": 1797809387787,
+      "tag": "0059_query_indexes",
+      "breakpoints": true
     }
   ]
 }
