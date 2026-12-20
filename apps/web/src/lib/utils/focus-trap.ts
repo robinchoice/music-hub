@@ -2,7 +2,7 @@
 // (a confirmation over a modal); only the top one takes Tab and Escape.
 const stack: HTMLElement[] = [];
 
-const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
+const FOCUSABLE = 'a[href], summary, button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 export function trapFocus(node: HTMLElement, onEscape: () => void) {
   const before = document.activeElement instanceof HTMLElement ? document.activeElement : null;

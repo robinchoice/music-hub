@@ -103,3 +103,54 @@ test('the bug button keeps its place after moving and reloading', async ({ page 
   expect(moved.x).toBeCloseTo(110, 0);
   expect(moved.y).toBeCloseTo(180, 0);
 });
+
+for (const name of ['Fehler melden', 'Feedback zur App']) {
+  test(`regression: ${name} keeps keyboard focus and returns it on escape and success`, async ({ page, isMobile }) => {
+    await page.goto('/dashboard');
+    if (name === 'Fehler melden') await testMode(page).check();
+    else {
+      if (isMobile) await page.getByRole('button', { name: 'Menü öffnen' }).click();
+      await page.locator('aside.sidebar button.user').click();
+    }
+    const trigger = page.getByRole('button', { name });
+    const panel = page.getByRole('dialog', { name });
+    const field = panel.getByRole('textbox');
+    await trigger.press('Enter');
+    await expect(field).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(panel.getByRole('button', { name: 'Schließen' })).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(panel.locator('summary')).toBeFocused();
+    await page.keyboard.press('Tab');
+    await expect(panel.getByRole('button', { name: 'Schließen' })).toBeFocused();
+    await page.keyboard.press('Escape');
+    await expect(trigger).toBeFocused();
+
+    await page.keyboard.press('Space');
+    await expect(field).toBeFocused();
+    await field.fill('Synthetic feedback');
+    await panel.getByRole('button', { name: 'Senden' }).press('Enter');
+    await expect(trigger).toBeFocused();
+  });
+}
+
+test('regression: feedback excludes URL fragments, query data and the referring path', async ({ page, baseURL }) => {
+  await page.route('**/api/v1/dropbox', (route) => route.fulfill({ json: { connected: false } }));
+  await page.route('**/api/v1/imports/synthetic*', (route) =>
+    route.fulfill({ status: 400, json: { error: 'Synthetic error' } }),
+  );
+  await page.goto('/import?id=synthetic%23private');
+  await expect(page.getByText('Synthetic error')).toBeVisible();
+  await expect.poll(() => [...errors].sort()).toEqual([expect.stringContaining('400'), 'Synthetic error']);
+  errors.splice(0, 2);
+  await testMode(page).check();
+  await bug(page).click();
+  const panel = page.getByRole('dialog');
+  await panel.getByRole('textbox').fill('Synthetic feedback');
+  await page.route('**/api/v1/app-feedback', (route) => route.fulfill({ json: { ok: true } }));
+  const posted = page.waitForRequest('**/api/v1/app-feedback');
+  await panel.getByRole('button', { name: 'Senden' }).click();
+  const request = await posted;
+  expect(request.postDataJSON().context).toMatchObject({ page: '/import', errors: ['GET /api/v1/imports/synthetic → 400'] });
+  expect(request.headers().referer).toBe(`${baseURL}/`);
+});

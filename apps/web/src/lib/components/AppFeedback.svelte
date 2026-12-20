@@ -38,6 +38,7 @@
   let message = $state('');
   let sending = $state(false);
   let marking = $state(false);
+  let bugButton = $state<HTMLButtonElement>();
   let textarea = $state<HTMLTextAreaElement>();
 
   // Stays on screen when the window shrinks
@@ -79,6 +80,9 @@
     if (!appFeedback.kind) return;
     message = '';
     void tick().then(() => textarea?.focus());
+    if (appFeedback.kind === 'bug') {
+      return () => void tick().then(() => bugButton?.focus());
+    }
   });
 
   async function send(e: SubmitEvent) {
@@ -155,6 +159,8 @@
   <button
     type="button"
     class="bug"
+    bind:this={bugButton}
+    onclick={(event) => { if (event.detail === 0) void report(); }}
     data-feedback-ignore
     style:left="clamp(env(safe-area-inset-left), {x}px, calc(100% - 44px - env(safe-area-inset-right)))"
     style:top="clamp(env(safe-area-inset-top), {y}px, calc(100% - 44px - env(safe-area-inset-bottom)))"

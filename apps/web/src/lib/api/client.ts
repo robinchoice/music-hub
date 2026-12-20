@@ -10,7 +10,7 @@ const errorAnswer = z.object({ error: z.string(), code: z.string().exactOptional
 export const recentErrors: string[] = [];
 
 function noteError(method: string, path: string, status: number | string) {
-  recentErrors.unshift(`${method} /api/v1${path.split('?')[0]} → ${status}`);
+  recentErrors.unshift(`${method} /api/v1${path.split(/[?#]/, 1)[0]} → ${status}`);
   recentErrors.length = Math.min(recentErrors.length, 5);
 }
 
@@ -51,6 +51,7 @@ async function request<T>(path: string, options: FetchOptions = {}): Promise<T> 
       ...headers,
     },
     credentials: 'include',
+    referrerPolicy: 'origin',
     body: body ? JSON.stringify(body) : null,
   }).catch((err) => {
     noteError(method, path, 'offline');

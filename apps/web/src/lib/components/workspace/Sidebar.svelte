@@ -259,7 +259,7 @@
         {/if}
         {#if accounts}<hr />{/if}
         <a href="/account" onclick={() => { menuOpen = false; handleNavClick(); }}>{t().workspace.sidebar.account}</a>
-        <button onclick={() => { menuOpen = false; handleNavClick(); openFeedback('idea'); }}>{t().appFeedback.giveFeedback}</button>
+        <button onclick={() => openFeedback('idea')}>{t().appFeedback.giveFeedback}</button>
         <button onclick={() => handleLogout()}>{t().workspace.sidebar.logout}</button>
         {#if accounts && accounts.list.length > 1}
           <button onclick={() => handleLogout(true)}>{t().workspace.sidebar.logoutAll}</button>
